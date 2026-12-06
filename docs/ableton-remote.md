@@ -117,12 +117,22 @@ pan and device parameters. These are constants in
 A single +0.05 relative volume step reached Ableton in about 140 ms. The
 coalesced encoder path was verified on hardware and passed testing.
 
+## Verification
+
+The full page/control acceptance test passed on hardware with a populated set
+(track 1: four Session clips, Operator + EQ Eight):
+
+- Channel/Device/Mixer page switching and navigation LEDs.
+- Device page parameter control; `k5` no longer maps to Device On.
+- `d1`/`d2` device selection and `d8` device on/off.
+- Mixer bank volume control across tracks, wheel focus and arrow bank movement.
+- Pad clip launching and clip-state pad colours.
+- IBM Plex Mono display labels without problematic overlap.
+
 ## Not yet implemented
 
-- Mute/solo shortcuts
-- Device navigation feedback beyond the device name
-- Clip/scene state colors from the MK3 pads
-- Context-sensitive encoder pages
 - Display hotplug recovery inside the live command
 - Mapping profiles for the live control surface (the mapping is currently
   code-defined)
+- Configurable fonts and page layouts in the desktop shell
+- Context-sensitive parameter pages beyond the current device page

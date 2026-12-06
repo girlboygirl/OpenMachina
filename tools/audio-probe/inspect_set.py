@@ -39,7 +39,7 @@ def main() -> int:
         slots = [slot for slot, clip in enumerate(clips) if clip.get("has_clip")]
         print(
             f"{index:>2} clips={has:>2} playing={playing:>2} slots={slots} "
-            f"name={track['name']!r}"
+            f"volume={track['volume']:.2f} name={track['name']!r}"
         )
     if state.get("devices"):
         print("selected-track devices:")

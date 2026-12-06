@@ -332,6 +332,9 @@ Status as of 2026-12-06.
 - The dashboard uses embedded IBM Plex Mono (rendered with `ab_glyph`) and
   labelled four-encoder strips on each screen. Page and device-navigation LEDs
   are dimly lit, with full brightness for the active page.
+- The full Ableton page/control acceptance test passed on a populated set:
+  page switching, encoder parameters, device on/off, mixer bank volumes,
+  wheel/arrow navigation, pad clip launch/colour and navigation LED contrast.
 - Ableton-driven LED feedback is confirmed on hardware: Play/Record/Group A
   lit while playing and recording on the selected track. LEDs clear on exit.
 - Selected-track Mute and Solo shortcuts and their LEDs are implemented; they
