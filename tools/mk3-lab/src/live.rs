@@ -78,6 +78,7 @@ pub fn run(args: Args) -> Result<()> {
     let mut state = AbletonState::default();
     let mut have_state = false;
     let mut selected_device = 0usize;
+    let mut last_encoder = Instant::now() - Duration::from_secs(1);
     let mut tracker = ControlTracker::new();
     let mut last_render = Instant::now() - Duration::from_secs(1);
     let render_period = Duration::from_secs_f32(1.0 / args.fps.max(1) as f32);
@@ -91,7 +92,25 @@ pub fn run(args: Args) -> Result<()> {
             }
         }
 
-        if let Ok(Some(next)) = client.try_recv_state() {
+        if let Ok(Some(mut next)) = client.try_recv_state() {
+            if last_encoder.elapsed() < Duration::from_millis(400)
+                && next.selected_track == state.selected_track
+            {
+                // Ableton's state feed is slower than the encoder. Keep the
+                // locally accumulated mixer/device values while the user is
+                // actively turning, then accept the authoritative state once
+                // the encoder has been quiet briefly.
+                if let Some(local) = state.selected_track().cloned()
+                    && let Some(track) = next.tracks.get_mut(state.selected_track as usize)
+                {
+                    track.volume = local.volume;
+                    track.pan = local.pan;
+                    track.sends = local.sends;
+                }
+                if !state.devices.is_empty() {
+                    next.devices = state.devices.clone();
+                }
+            }
             state = next;
             if !have_state {
                 have_state = true;
@@ -104,6 +123,9 @@ pub fn run(args: Args) -> Result<()> {
                 DeviceEvent::Connected => {}
                 DeviceEvent::Controls(frame) => {
                     for input in tracker.update_controls(&frame) {
+                        if matches!(&input, InputEvent::Encoder { .. }) {
+                            last_encoder = Instant::now();
+                        }
                         handle_input(&client, &mut state, &mut selected_device, input)?;
                     }
                 }

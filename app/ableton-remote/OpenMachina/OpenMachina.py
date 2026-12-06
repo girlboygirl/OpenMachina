@@ -33,7 +33,7 @@ from _Framework.ControlSurface import ControlSurface
 
 CONTROL_PORT = 57131
 FEEDBACK_PORT = 57132
-STATE_INTERVAL = 0.25
+STATE_INTERVAL = 0.1
 
 
 def _osc_string(value):
