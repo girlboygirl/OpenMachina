@@ -80,6 +80,10 @@ connections.
 The dashboard shows the selected track name, transport state, volume, pan,
 sends, track list, clip slots and selected device name.
 
+Transport, selected-group and pad LEDs follow the Ableton state. This was
+visually confirmed on hardware: Play/Record/Group A lit while playing and
+recording on track 1. Pads remain dark for tracks without clips.
+
 The encoder deltas use a reduced live sensitivity:
 `0.001` per raw count for volume/sends, `0.002` for pan and device parameters.
 These are constants in `tools/mk3-lab/src/live.rs` and can be tuned.

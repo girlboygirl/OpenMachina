@@ -326,6 +326,8 @@ Status as of 2026-12-06.
 - `mk3-lab live` provides an MK3 Ableton control surface: Play/Stop/Record,
   group-button track selection, clip launching from pads, encoder
   volume/pan/sends/device parameters and a two-screen status dashboard.
+- Ableton-driven LED feedback is confirmed on hardware: Play/Record/Group A
+  lit while playing and recording on the selected track. LEDs clear on exit.
 
 ### Corrected assumptions
 

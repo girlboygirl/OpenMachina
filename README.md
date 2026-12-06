@@ -35,6 +35,8 @@ application is built.
 - `mk3-lab live` turns the MK3 into an Ableton control surface: transport,
   track selection, clip launching, encoder volume/pan/sends/device parameters
   and a two-screen status dashboard.
+- Ableton-driven LED feedback is confirmed on hardware: Play, Record and the
+  selected group LED follow the Live state, and pads reflect clip states.
 - See [`docs/ableton-remote.md`](docs/ableton-remote.md).
 - Direct WASAPI loopback of the MK3 while Live owns ASIO is unavailable.
   FlexASIO was validated as an optional fallback but its global test config

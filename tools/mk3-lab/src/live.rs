@@ -165,6 +165,8 @@ pub fn run(args: Args) -> Result<()> {
         std::thread::sleep(Duration::from_millis(5));
     }
 
+    // Do not leave transport/group/pad LEDs stuck on after the process exits.
+    let _ = update_leds(&hid, &config, &AbletonState::default(), false);
     println!("Live control surface stopped.");
     Ok(())
 }
