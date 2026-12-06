@@ -315,8 +315,8 @@ Status as of 2026-12-06.
 - `mk3-lab midi` lists ports, dry-runs mapped messages and can send to a MIDI
   output. The default profile maps pads, buttons, macro encoders, master wheel,
   analog knobs and touch strips.
-- Encoder inputs are stepless; relative MIDI output uses a 32-count-per-step
-  sensitivity with remainder accumulation.
+- Encoder inputs are stepless with a 0–999 position range; relative MIDI output
+  uses an 8-count-per-step sensitivity with remainder accumulation.
 - The Ableton Remote Script (`app/ableton-remote/OpenMachina`) and the
   `mk3-ableton` OSC client implement transport, track selection, mixer
   volume/pan/mute/solo/sends, device parameters, clip/scene launching and JSON

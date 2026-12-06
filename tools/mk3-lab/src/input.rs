@@ -153,8 +153,10 @@ fn handle_controls(
             let old = previous.knobs.get(name).copied().unwrap_or(*value);
             if *value != old {
                 if name.starts_with('k') {
-                    let raw = (i32::from(*value) - i32::from(old)).rem_euclid(4096);
-                    let raw = if raw > 2048 { raw - 4096 } else { raw };
+                    let old = old % 1000;
+                    let value = *value % 1000;
+                    let raw = (i32::from(value) - i32::from(old)).rem_euclid(1000);
+                    let raw = if raw > 500 { raw - 1000 } else { raw };
                     println!("[KNOB] {name}: {old:#05x} -> {value:#05x} (delta {raw:+})");
                 } else {
                     println!("[KNOB] {name}: {old:#05x} -> {value:#05x}");

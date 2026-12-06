@@ -34,7 +34,7 @@ The mapping follows `ni-controllers-lib`:
 
 - `1..10` — 80 button bits, including display buttons and encoder touches.
 - `11` — two 4-bit values; the low nibble is the master wheel (0..15).
-- `12..27` — eight 16-bit macro encoder values (`k1..k8`).
+- `12..27` — eight 16-bit macro encoder values (`k1..k8`), logical range 0–999.
 - `28..33` — three 16-bit touch-strip values (timestamp + two data values in the
   current map).
 - `34..35` — one additional 16-bit touch value.

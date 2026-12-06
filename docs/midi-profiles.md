@@ -42,8 +42,8 @@ seconds.
       "channel": 1,
       "cc": 100,
       "mode": "relative_offset",
-      "max": 4095,
-      "sensitivity": 32
+      "max": 999,
+      "sensitivity": 8
     },
     "pad1": {
       "type": "note",
@@ -74,11 +74,11 @@ seconds.
 - `relative_signed` — 1 = up, 127 = down.
 - `absolute` — scale the raw absolute position to 0..=127 using `max`.
 
-The macro encoders are **stepless**. `sensitivity` is the number of raw counts
-per MIDI step in relative modes. The default uses `32` for the macro encoders,
-which is about 128 MIDI steps for a full 4096-count revolution. Remainders are
-accumulated, so slow movement is not lost. The master wheel uses `max: 15` and
-`sensitivity: 1`.
+The macro encoders are **stepless** and report a 0–999 position. `sensitivity`
+is the number of raw counts per MIDI step in relative modes. The default uses
+`8` for the macro encoders, which is about 125 MIDI steps for a full
+1000-count revolution. Remainders are accumulated, so slow movement is not
+lost. The master wheel uses `max: 15` and `sensitivity: 1`.
 
 ### Control names
 

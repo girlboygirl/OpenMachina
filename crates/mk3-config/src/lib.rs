@@ -40,12 +40,12 @@ pub enum Mapping {
         #[serde(default)]
         mode: EncoderMode,
         /// Maximum absolute value, used by the `absolute` mode. Macro knobs are
-        /// 0..=4095; the master wheel is 0..=15.
+        /// 0..=999; the master wheel is 0..=15.
         #[serde(default = "default_encoder_max")]
         max: u16,
         /// Raw encoder counts per MIDI step in the relative modes. The macro
-        /// encoders are stepless; 32 counts gives roughly 128 MIDI steps per
-        /// full 4096-count revolution.
+        /// encoders are stepless; 8 counts gives roughly 125 MIDI steps per
+        /// full 1000-count revolution.
         #[serde(default = "default_encoder_sensitivity")]
         sensitivity: u16,
     },
@@ -73,7 +73,7 @@ pub enum EncoderMode {
 }
 
 fn default_encoder_max() -> u16 {
-    4095
+    999
 }
 
 fn default_encoder_sensitivity() -> u16 {

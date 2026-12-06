@@ -72,6 +72,9 @@ impl MidiMessage {
 const ENCODER_DEADBAND: i32 = 4;
 const ANALOG_DEADBAND: u16 = 8;
 const TOUCH_DEADBAND: u16 = 8;
+/// Macro encoders report 0..=999 (the HID logical maximum is 0x3e7).
+const MACRO_ENCODER_RANGE: i32 = 1000;
+const MASTER_WHEEL_RANGE: i32 = 16;
 
 #[derive(Default)]
 pub struct ControlTracker {
@@ -109,8 +112,11 @@ impl ControlTracker {
             .encoder_positions
             .entry("master".to_string())
             .or_insert(frame.master_step as u16);
-        let master_delta =
-            wrapped_delta(i32::from(*master_last), i32::from(frame.master_step), 16) as i16;
+        let master_delta = wrapped_delta(
+            i32::from(*master_last),
+            i32::from(frame.master_step),
+            MASTER_WHEEL_RANGE,
+        ) as i16;
         if previous.is_none() || master_delta != 0 {
             events.push(InputEvent::Encoder {
                 name: "master".to_string(),
@@ -120,27 +126,32 @@ impl ControlTracker {
             *master_last = frame.master_step as u16;
         }
 
-        for (name, value) in &frame.knobs {
+        for (name, raw_value) in &frame.knobs {
             if name.starts_with('k') {
-                let last = self.encoder_positions.entry(name.clone()).or_insert(*value);
-                let delta = wrapped_delta(i32::from(*last), i32::from(*value), 4096) as i16;
+                let value = *raw_value % MACRO_ENCODER_RANGE as u16;
+                let last = self.encoder_positions.entry(name.clone()).or_insert(value);
+                let delta =
+                    wrapped_delta(i32::from(*last), i32::from(value), MACRO_ENCODER_RANGE) as i16;
                 if previous.is_none() || i32::from(delta).abs() >= ENCODER_DEADBAND {
                     events.push(InputEvent::Encoder {
                         name: name.clone(),
                         delta,
-                        absolute: *value,
+                        absolute: value,
                     });
-                    *last = *value;
+                    *last = value;
                 }
             } else {
-                let last = self.analog_positions.entry(name.clone()).or_insert(*value);
-                let changed = u16::abs_diff(*last, *value) >= ANALOG_DEADBAND;
+                let last = self
+                    .analog_positions
+                    .entry(name.clone())
+                    .or_insert(*raw_value);
+                let changed = u16::abs_diff(*last, *raw_value) >= ANALOG_DEADBAND;
                 if previous.is_none() || changed {
                     events.push(InputEvent::Analog {
                         name: name.clone(),
-                        value: *value,
+                        value: *raw_value,
                     });
-                    *last = *value;
+                    *last = *raw_value;
                 }
             }
         }
@@ -546,6 +557,37 @@ mod tests {
                 bytes: [0xb0, 7, 127]
             }]
         );
+    }
+
+    #[test]
+    fn tracker_wraps_macro_encoders_at_1000() {
+        use mk3_protocol::ControlsFrame;
+        use std::collections::BTreeMap;
+
+        let before = ControlsFrame {
+            report_id: 1,
+            raw: vec![],
+            buttons: BTreeMap::new(),
+            master_step: 0,
+            knobs: BTreeMap::from([("k1".to_string(), 999)]),
+            touch_strips: BTreeMap::new(),
+        };
+        let mut after = before.clone();
+        let mut tracker = ControlTracker::new();
+        let _ = tracker.update_controls(&before);
+        let mut events = Vec::new();
+        for value in [0, 1, 2, 3] {
+            after.knobs.insert("k1".to_string(), value);
+            events.extend(tracker.update_controls(&after));
+        }
+        assert!(events.iter().all(|event| !matches!(
+            event,
+            InputEvent::Encoder { name, delta, .. } if name == "k1" && delta.abs() > 100
+        )));
+        assert!(events.iter().any(|event| matches!(
+            event,
+            InputEvent::Encoder { name, delta, .. } if name == "k1" && *delta == 4
+        )));
     }
 
     #[test]

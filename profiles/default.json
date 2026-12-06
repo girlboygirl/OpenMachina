@@ -450,64 +450,64 @@
       "channel": 1,
       "cc": 100,
       "mode": "relative_offset",
-      "max": 4095,
-      "sensitivity": 32
+      "max": 999,
+      "sensitivity": 8
     },
     "k2": {
       "type": "encoder",
       "channel": 1,
       "cc": 101,
       "mode": "relative_offset",
-      "max": 4095,
-      "sensitivity": 32
+      "max": 999,
+      "sensitivity": 8
     },
     "k3": {
       "type": "encoder",
       "channel": 1,
       "cc": 102,
       "mode": "relative_offset",
-      "max": 4095,
-      "sensitivity": 32
+      "max": 999,
+      "sensitivity": 8
     },
     "k4": {
       "type": "encoder",
       "channel": 1,
       "cc": 103,
       "mode": "relative_offset",
-      "max": 4095,
-      "sensitivity": 32
+      "max": 999,
+      "sensitivity": 8
     },
     "k5": {
       "type": "encoder",
       "channel": 1,
       "cc": 104,
       "mode": "relative_offset",
-      "max": 4095,
-      "sensitivity": 32
+      "max": 999,
+      "sensitivity": 8
     },
     "k6": {
       "type": "encoder",
       "channel": 1,
       "cc": 105,
       "mode": "relative_offset",
-      "max": 4095,
-      "sensitivity": 32
+      "max": 999,
+      "sensitivity": 8
     },
     "k7": {
       "type": "encoder",
       "channel": 1,
       "cc": 106,
       "mode": "relative_offset",
-      "max": 4095,
-      "sensitivity": 32
+      "max": 999,
+      "sensitivity": 8
     },
     "k8": {
       "type": "encoder",
       "channel": 1,
       "cc": 107,
       "mode": "relative_offset",
-      "max": 4095,
-      "sensitivity": 32
+      "max": 999,
+      "sensitivity": 8
     },
     "master": {
       "type": "encoder",
