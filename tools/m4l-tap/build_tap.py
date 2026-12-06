@@ -1,0 +1,70 @@
+"""Build the OpenMachina Max for Live master tap.
+
+The device receives Live's master audio through `plugin~`, passes it through
+unchanged to `plugout~`, and sends peak/RMS values to the Rust application over
+OSC/UDP.
+
+Output messages (30 Hz):
+    /mk3/audio/peakL <float>
+    /mk3/audio/peakR <float>
+    /mk3/audio/rmsL  <float>
+    /mk3/audio/rmsR  <float>
+"""
+
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+
+from py2max import Patcher
+
+
+def build(output: Path) -> None:
+    p = Patcher(str(output), device_type="audio_effect")
+    p.enable_presentation(devicewidth=140)
+
+    # M4L audio infrastructure.
+    plugin = p.add_textbox("plugin~")
+    plugout = p.add_textbox("plugout~")
+    p.add_line(plugin, plugout, outlet=0, inlet=0)
+    p.add_line(plugin, plugout, outlet=1, inlet=1)
+
+    udpsend = p.add_textbox("udpsend 127.0.0.1 57130")
+
+    for channel, suffix in enumerate(("L", "R")):
+        peak = p.add_textbox("peakamp~ 33")
+        p.add_line(plugin, peak, outlet=channel, inlet=0)
+        peak_prepend = p.add_textbox(f"prepend /mk3/audio/peak{suffix}")
+        p.add_line(peak, peak_prepend, outlet=0, inlet=0)
+        p.add_line(peak_prepend, udpsend, outlet=0, inlet=0)
+
+        average = p.add_textbox("average~ 480 rms")
+        p.add_line(plugin, average, outlet=channel, inlet=0)
+        snapshot = p.add_textbox("snapshot~ 33")
+        p.add_line(average, snapshot, outlet=0, inlet=0)
+        rms_prepend = p.add_textbox(f"prepend /mk3/audio/rms{suffix}")
+        p.add_line(snapshot, rms_prepend, outlet=0, inlet=0)
+        p.add_line(rms_prepend, udpsend, outlet=0, inlet=0)
+
+    label = p.add_textbox("comment OpenMachina audio tap", maxclass="comment")
+    if hasattr(label, "add_to_presentation"):
+        label.add_to_presentation([10, 10, 120, 20])
+
+    p.save()
+    print(f"wrote {output}")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "output",
+        nargs="?",
+        type=Path,
+        default=Path(__file__).with_name("OpenMachina Tap.amxd"),
+    )
+    args = parser.parse_args()
+    build(args.output)
+
+
+if __name__ == "__main__":
+    main()

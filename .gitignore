@@ -1,0 +1,13 @@
+/target/
+**/*.rs.bk
+*.pdb
+*.ilk
+*.exe
+.env
+.DS_Store
+tools/audio-probe/.venv/
+drivers/mk3-winusb/*.pfx
+drivers/mk3-winusb/*.cer
+drivers/mk3-winusb/*.cat
+*.log
+

@@ -1,0 +1,82 @@
+# OpenMachina
+
+A Windows-first, NI-independent control surface for the Native Instruments
+Maschine MK3.
+
+This repository is currently in the hardware-validation phase. The first
+deliverable is `mk3-lab`, a diagnostic CLI that proves direct HID input, LED
+output, display control and reconnect handling before the Tauri/React
+application is built.
+
+## Current status
+
+- USB/HID enumeration works.
+- HID input parsing is implemented and waiting for physical-control validation.
+- Button, pad and touch-strip LED output is implemented.
+- Display encoding is verified: Legacy16 packets render on both 480x272 screens.
+- MI_05 is bound to WinUSB without disturbing the MI_00 audio driver.
+- HID input, LED output and display output are all confirmed on hardware.
+- A Max for Live master tap sends stereo peak/RMS levels over OSC while Live
+  keeps using the MK3 ASIO driver.
+- Stereo pass-through and the live dashboard on both MK3 displays are confirmed
+  working at 8 fps.
+- Direct WASAPI loopback of the MK3 while Live owns ASIO is unavailable;
+  FlexASIO remains an optional fallback. See
+  `docs/decisions/0002-audio-capture.md`.
+
+See [`docs/windows-baseline.md`](docs/windows-baseline.md) and
+[`docs/protocol/usb-interfaces.md`](docs/protocol/usb-interfaces.md).
+
+## Quick start
+
+```powershell
+cargo build --workspace
+cargo test --workspace
+cargo run -p mk3-lab -- inspect --descriptor
+cargo run -p mk3-lab -- input --learn
+cargo run -p mk3-lab -- leds --mode all
+cargo run -p mk3-lab -- leds --mode walk
+cargo run -p mk3-lab -- leds --mode off
+cargo run -p mk3-lab -- display --display both --pattern bars
+cargo run -p mk3-lab -- monitor --fps 8
+```
+
+`input` waits for physical controls; press one control at a time when mapping
+slots. `leds --mode walk` lights one slot at a time so the physical map can be
+recorded.
+
+For `monitor`, install the master tap first:
+
+```powershell
+Copy-Item 'tools\m4l-tap\OpenMachina Tap.amxd' `
+  "$env:USERPROFILE\Documents\Ableton\User Library\Presets\Audio Effects\OpenMachina Tap.amxd" -Force
+```
+
+Drag **OpenMachina Tap** onto Live's Master track and play audio. See
+[`tools/m4l-tap/README.md`](tools/m4l-tap/README.md).
+
+## Layout
+
+```text
+crates/mk3-protocol/   Pure wire-format codecs and mapping data
+tools/mk3-lab/         Diagnostic CLI (inspect/input/leds/display/monitor/watch)
+tools/m4l-tap/         Max for Live master tap and generator
+tools/audio-probe/     WASAPI/OSC feasibility probes
+scripts/               Windows baseline and driver helpers
+docs/                  Baseline, protocol notes and decisions
+```
+
+## Driver policy
+
+- Interface 4 (HID) stays on the Microsoft HID driver.
+- Interface 5 (displays) requires WinUSB. This is the only interface that may be
+  moved off the Native Instruments driver, and the change must be reversible.
+- Interfaces 0 (audio) and 6 (DFU) stay untouched.
+
+The exported Native Instruments driver package and rollback procedure are
+recorded in [`docs/windows-baseline.md`](docs/windows-baseline.md).
+
+## References
+
+This work builds on public reverse-engineering research. See
+[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).

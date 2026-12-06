@@ -1,0 +1,352 @@
+# MK3 Control — Project Plan
+
+## 1. Objective
+
+Develop a standalone Windows application that turns the Native Instruments Maschine MK3 into a configurable, NI-independent hardware control surface for Ableton Live.
+
+The application will communicate directly with the MK3 over USB, control its buttons, encoders, pads, LEDs and two displays, and provide configurable MIDI control, DAW integration and audio visualisation.
+
+**Core design decision:** Ableton continues using the Maschine MK3 ASIO driver. The standalone application monitors audio passively and must not interfere with Ableton's ownership of the audio device.
+
+## 2. Existing Projects to Reuse
+
+We should build on existing reverse-engineering and implementation work rather than rediscovering the hardware protocol.
+
+| Project | Reuse for | Approach |
+|---|---|---|
+| [cabl](https://github.com/shaduzlabs/cabl local docs at C:/Users/Administrator/cabl/docs/html/index.html) | MK3 hardware communication, device abstractions and display/control concepts | Primary architectural and protocol reference |
+| [openmk3](https://github.com/cannuri/openmk3) | Direct USB/HID access, Rust implementation, display and controller protocols | Primary Rust implementation reference |
+| [rebellion](https://github.com/terminar/rebellion) | Existing MK3 interaction and control concepts | Review and adapt useful components |
+| [MMK3-HID-Control](https://github.com/Emerah/MMK3-HID-Control) | HID communication and hardware behaviour | Reference for input/output reports |
+| [machinista](https://github.com/photogeen/machinista) | Existing MK3 software behaviour and workflow ideas | Reference for feature design |
+| [Encdr](https://github.com/RufusIbiza/Encdr) | Windows HID handling and display-related research | Reference only; avoid dependencies on NI services |
+
+**Reuse principle:** inspect licenses, protocol coverage and Windows compatibility before incorporating code. Prefer adapting proven implementations over copying entire projects. The final application must not depend on Maschine software, NI background services or NI's control application.
+
+## 3. Target Architecture
+
+The application will consist of four primary subsystems:
+
+### Desktop application
+- Tauri 2
+- React
+- Configuration interface
+- Profile management
+- Hardware diagnostics
+
+### Rust core
+- Application state and coordination
+- Configuration and profiles
+- MIDI mapping engine
+- Hardware abstraction
+- Audio processing coordination
+
+### Hardware subsystem
+- Direct USB/HID communication
+- Display rendering
+- Button, encoder and pad input
+- LED and pad RGB control
+- Device reconnection and diagnostics
+
+### Audio subsystem
+- Maschine MK3 ASIO investigation
+- Passive audio capture
+- DSP processing
+- Metering and spectrum analysis
+
+### Ableton integration
+- Python Remote Script
+- OSC/UDP communication
+- Bidirectional control and state feedback
+- Context-sensitive encoder assignments
+
+The Ableton Remote Script should communicate with the desktop application over OSC/UDP for control and feedback, with WebSocket available for configuration and status where useful.
+
+## 4. Development Phases
+
+The order is deliberate: validate the hardware and audio risks before building the full application.
+
+### Phase 1 — Research and Hardware Validation
+
+**Priority: First**
+
+Review `cabl` and `openmk3`, then build a small Rust hardware test application.
+
+Deliverables:
+- USB device and interface inspection
+- Direct HID communication
+- Button, encoder and pad input detection
+- LED and pad RGB tests
+- Both display test patterns
+- USB reconnection handling
+- Windows driver compatibility report
+
+**Acceptance criteria:** The MK3 can be operated directly without NI software or services.
+
+### Phase 2 — ASIO and Audio Feasibility
+
+**Priority: Critical technical gate**
+
+Investigate the MK3 audio driver while Ableton is using it.
+
+Deliverables:
+- Detect and identify the MK3 ASIO driver
+- Determine available playback and capture channels
+- Investigate simultaneous capture and driver loopback
+- Test whether a second process can access playback audio
+- Test WASAPI loopback as a fallback
+- Document actual sample rate, buffer and signal-path information
+
+**Acceptance criteria:** Establish a reliable way to monitor the desired playback signal without disrupting Ableton.
+
+**Stop/go decision:** If passive capture is unavailable, investigate alternatives before committing to the audio visualisation implementation.
+
+### Phase 3 — Rust Hardware Core
+
+Turn the working test harness into reusable application modules.
+
+Deliverables:
+- Hardware abstraction and USB transport
+- Input event processing
+- Display framebuffer and rendering engine
+- LED and pad lighting control
+- Device state and reconnection management
+- Hardware diagnostics
+
+**Acceptance criteria:** Stable standalone operation with both screens and all supported controls.
+
+### Phase 4 — Audio Monitoring and Visualisation
+
+Implement the capture method established in Phase 2.
+
+Deliverables:
+- Output level meters
+- Sample peak and true peak
+- RMS and LUFS momentary, short-term and integrated
+- Frequency spectrum
+- Stereo correlation
+- Audio device and driver information
+
+**Acceptance criteria:** Accurate, stable measurements displayed on the MK3 screens while Ableton is running.
+
+### Phase 5 — MIDI Mapping Engine
+
+Build a flexible mapping system independent of Ableton.
+
+Deliverables:
+- MIDI CC, note and relative encoder modes
+- Per-control mapping and scaling
+- Toggle, momentary and incremental behaviour
+- MIDI input/output monitoring
+- Saveable profiles and presets
+
+**Acceptance criteria:** Any supported MK3 control can be mapped to a MIDI message and configured without modifying application code.
+
+### Phase 6 — Ableton Remote Script
+
+Build the companion Python Remote Script.
+
+Deliverables:
+- Transport and tempo control
+- Track selection and mixer control
+- Volume, pan and sends
+- Device and parameter control
+- Clip and scene control
+- Selected-track/device feedback
+- Contextual encoder assignments
+
+**Acceptance criteria:** Bidirectional control and feedback between Ableton and the MK3, including context-sensitive controls inspired by Push.
+
+### Phase 7 — Desktop Application and Integration
+
+Build the full Tauri/React configuration interface.
+
+Deliverables:
+- Hardware status and diagnostics
+- MIDI mapping editor
+- Display layout editor
+- Audio monitoring settings
+- Ableton integration settings
+- Profile management
+- Startup and connection management
+
+**Acceptance criteria:** The complete system can be configured and operated without command-line tools.
+
+### Phase 8 — Stability and Release
+
+Deliverables:
+- Long-duration operation tests
+- USB disconnect/reconnect recovery
+- Ableton restart and reconnection tests
+- Audio driver conflict testing
+- CPU and memory profiling
+- Installer and documentation
+
+**Acceptance criteria:** Reliable daily use without NI software dependencies.
+
+## 5. Proposed Repository Structure
+
+```text
+mk3-control/
+├── app/
+│   ├── desktop/             # Tauri + React
+│   └── ableton-remote/      # Python Remote Script
+├── crates/
+│   ├── mk3-hardware/        # USB/HID and device protocol
+│   ├── mk3-display/         # Display rendering
+│   ├── mk3-midi/            # MIDI mapping engine
+│   ├── mk3-audio/           # Capture and DSP
+│   ├── mk3-core/            # State and coordination
+│   └── mk3-config/          # Profiles and settings
+├── tools/
+│   ├── usb-inspector/
+│   ├── hid-monitor/
+│   ├── display-test/
+│   └── audio-test/
+├── profiles/
+├── docs/
+└── tests/
+```
+
+## 6. Main Technical Risks
+
+| Risk | Mitigation |
+|---|---|
+| Windows USB interface access | Validate HID/WinUSB bindings before changing drivers |
+| Display protocol complexity | Reuse `cabl` and `openmk3` research |
+| ASIO exclusive access | Validate passive capture before building audio features |
+| Ableton API limitations | Keep the Remote Script separate and use explicit feedback messages |
+| USB and audio timing | Keep hardware and DSP processing asynchronous |
+| Protocol changes or undocumented behaviour | Maintain hardware tests and protocol documentation |
+
+**Important Windows constraint:** Do not replace Windows' existing HID driver with WinUSB simply because one interface requires it. First establish which interfaces need which driver and whether the change would interfere with other MK3 functions.
+
+## 7. Estimated Schedule
+
+For one experienced developer, assuming the existing research is reusable:
+
+| Phase | Estimate |
+|---|---:|
+| Hardware validation | 1–3 weeks |
+| Audio feasibility | 1–2 weeks |
+| Rust hardware core | 1–2 weeks |
+| Audio monitoring | 2–3 weeks |
+| MIDI mapping | 2–3 weeks |
+| Ableton integration | 2–4 weeks |
+| Desktop application | 2–3 weeks |
+| Stability and release | 1–2 weeks |
+
+These tasks can overlap after the initial technical gates.
+
+**Planning estimate: approximately 12–20 weeks**, with ASIO capture feasibility and Windows USB compatibility being the largest sources of uncertainty.
+
+## 8. Immediate Next Steps
+
+Start with two small, independent proof-of-concept tools rather than the complete application.
+
+### A. MK3 Hardware Test Harness
+
+Technology: Rust.
+
+Based on `openmk3` and `cabl`.
+
+Tasks:
+- Enumerate and inspect USB interfaces
+- Test all physical controls
+- Draw test patterns on both displays
+- Test LEDs and pad illumination
+- Verify direct communication without NI software
+- Document driver requirements
+
+### B. MK3 ASIO Test Harness
+
+Tasks:
+- Detect the MK3 ASIO driver
+- Inspect channel and format capabilities
+- Test playback monitoring while Ableton is running
+- Determine whether a usable loopback or parallel capture path exists
+- Record any driver ownership conflicts
+
+Once these two tests pass, establish the core interfaces and start building the actual application.
+
+## 9. First Milestone
+
+The first milestone is not a polished interface.
+
+It is proof that we can:
+
+1. Independently control the Maschine MK3 hardware.
+2. Access both displays and all required physical controls.
+3. Monitor the MK3's playback audio while Ableton continues using its ASIO driver.
+4. Operate without Maschine software, NI background services or other NI dependencies.
+
+These are the two foundational technical risks. They should be resolved before committing to the full application implementation.
+
+## 10. Implementation Progress
+
+Status as of 2026-12-06.
+
+### Proven on hardware
+
+- Direct HID input on interface 4 without NI user-mode software.
+- All button, pad-pressure, encoder, touch-strip and analog-knob reports decode.
+- Button, pad and touch-strip LED output over HID reports `0x80` and `0x81`.
+- Both 480x272 displays render test patterns using the **Legacy16** display
+  packet layout (16-byte header, 4-byte command chunks).
+- MI_05 is bound to WinUSB while MI_00 (audio) and MI_04 (HID) remain on their
+  original drivers.
+- Ableton Live continues to play through the MK3 ASIO driver after the MI_05
+  change.
+- HID disconnect/reconnect and pad input recovery were verified across two
+  unplug/replug cycles.
+- A Max for Live master tap (`tools/m4l-tap/OpenMachina Tap.amxd`) sends stereo
+  peak/RMS levels over OSC/UDP while Live keeps using MK3 ASIO.
+- Stereo pass-through and clean audio through the tap are confirmed.
+- `mk3-lab monitor` renders live levels on both MK3 displays at 8 fps; the
+  dashboard was visually confirmed on hardware.
+
+### Corrected assumptions
+
+- The local `shaduzlabs/cabl` checkout has no Maschine MK3 support. The MK3
+  protocol references are the Drachenkaetzchen/cabl notes,
+  `asutherland/ni-controllers-lib` and `cannuri/openmk3`.
+- `openmk3` is not a Windows implementation. Its Windows transport is a stub,
+  and parts of its HID/display codecs differ from the hardware-verified
+  `ni-controllers-lib` mapping. Treat it as architecture, not ground truth.
+- Displays cannot be reached through MI_04. MI_05 must be bound to WinUSB; this
+  is a per-interface change and does not require replacing the HID driver.
+- Direct passive capture of Ableton's MK3 ASIO output through WASAPI loopback is
+  not available. The chosen path is a master-insert tap. FlexASIO is a fallback
+  but changes Live's driver, removes MK3 inputs and reports about 50 ms output
+  latency.
+
+### Next implementation steps
+
+1. Dirty-rectangle display updates and a spectrum feed from the master tap.
+2. Full display/hotplug recovery in the monitor loop.
+3. Configuration model and profile persistence (`mk3-config`).
+4. MIDI mapping engine.
+5. Ableton Remote Script over OSC/UDP.
+6. Tauri/React configuration application.
+
+### Working artifact layout
+
+```text
+crates/mk3-protocol/       verified HID/display codecs and mapping data
+tools/mk3-lab/             inspect/input/leds/display/monitor/watch CLI
+tools/m4l-tap/             generated Max for Live master tap and builder
+tools/audio-probe/         WASAPI and OSC feasibility probes
+drivers/mk3-winusb/        lab INF for WinUSB on MI_05
+docs/                      baseline, protocol notes and decisions
+```
+
+### Reproduction commands
+
+```powershell
+cargo test --workspace
+cargo run -p mk3-lab -- inspect --descriptor
+cargo run -p mk3-lab -- input --learn
+cargo run -p mk3-lab -- leds --mode all
+cargo run -p mk3-lab -- display --display both --pattern bars
+cargo run -p mk3-lab -- monitor --fps 8
+```

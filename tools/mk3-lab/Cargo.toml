@@ -1,0 +1,16 @@
+[package]
+name = "mk3-lab"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Hardware diagnostic lab for the Maschine MK3"
+
+[dependencies]
+anyhow = { workspace = true }
+clap = { workspace = true }
+font8x8 = { workspace = true }
+hidapi = { workspace = true }
+mk3-protocol = { path = "../../crates/mk3-protocol" }
+rusb = { workspace = true }
+serde_json = { workspace = true }

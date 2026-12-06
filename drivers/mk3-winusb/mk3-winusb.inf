@@ -1,0 +1,35 @@
+; WinUSB binding for the Maschine MK3 display bulk interface (MI_05).
+; This is intentionally scoped to MI_05 so MI_00 (audio) and MI_04 (HID)
+; keep their existing drivers.
+
+[Version]
+Signature   = "$Windows NT$"
+Class       = USBDevice
+ClassGuid   = {88BAE032-5A81-49f0-BC3D-A4FF138216D6}
+Provider    = %ManufacturerName%
+CatalogFile = mk3-winusb.cat
+DriverVer   = 12/06/2026,1.0.0.0
+
+[Manufacturer]
+%ManufacturerName% = OpenMachina, NTamd64
+
+[OpenMachina.NTamd64]
+%DeviceName% = USB_Install, USB\VID_17CC&PID_1600&MI_05
+
+[USB_Install]
+Include = winusb.inf
+Needs   = WINUSB.NT
+
+[USB_Install.Services]
+Include = winusb.inf
+Needs   = WINUSB.NT.Services
+
+[USB_Install.HW]
+AddReg = Dev_AddReg
+
+[Dev_AddReg]
+HKR,,DeviceInterfaceGUIDs,0x10000,"{8F3D2C1A-4B5E-4C7A-9D1E-3F2A6B8C0D4E}"
+
+[Strings]
+ManufacturerName = "OpenMachina"
+DeviceName       = "Maschine MK3 Display Interface (WinUSB)"

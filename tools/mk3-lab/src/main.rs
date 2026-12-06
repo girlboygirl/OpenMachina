@@ -1,0 +1,54 @@
+//! `mk3-lab` — hardware diagnostic CLI for the Maschine MK3.
+
+mod device;
+mod display;
+mod display_device;
+mod input;
+mod inspect;
+mod leds;
+mod monitor;
+mod osc;
+mod render;
+mod watch;
+mod windows_info;
+
+use clap::{Parser, Subcommand};
+
+#[derive(Debug, Parser)]
+#[command(
+    name = "mk3-lab",
+    version,
+    about = "Diagnose and exercise a Native Instruments Maschine MK3"
+)]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Debug, Subcommand)]
+enum Command {
+    /// Enumerate the device, HID collections and Windows driver bindings.
+    Inspect(inspect::Args),
+    /// Read and decode HID input reports.
+    Input(input::Args),
+    /// Exercise the button, pad and touch-strip LEDs.
+    Leds(leds::Args),
+    /// Draw test patterns on the two displays (requires WinUSB on interface 5).
+    Display(display::Args),
+    /// Render live peak/RMS levels from the M4L tap on both displays.
+    Monitor(monitor::Args),
+    /// Watch for device connect/disconnect and read input.
+    Watch(watch::Args),
+}
+
+fn main() -> anyhow::Result<()> {
+    let cli = Cli::parse();
+    match cli.command {
+        Command::Inspect(args) => inspect::run(args),
+        Command::Input(args) => input::run(args),
+        Command::Leds(args) => leds::run(args),
+        Command::Display(args) => display::run(args),
+        Command::Monitor(args) => monitor::run(args),
+        Command::Watch(args) => watch::run(args),
+    }
+}

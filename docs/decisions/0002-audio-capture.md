@@ -1,0 +1,151 @@
+# Decision 0002 — Audio capture path
+
+Status: investigation, 2026-12-06.
+
+## What Live is using
+
+From Ableton Live 12.2.7's log on this machine:
+
+- Driver type: ASIO
+- Input device: Maschine MK3
+- Output device: Maschine MK3
+- Sample rate: 96000 Hz
+- ASIO input channels: 2
+- ASIO output channels: 4
+- ASIO buffer: 384 samples (minimum = maximum = default)
+- Sample type: `ASIOSTInt32LSB`
+
+`nimc3asio64.dll` is loaded in the Live process. This is the configuration the
+project must support.
+
+## Passive loopback result
+
+The MK3's WDM "Main" render endpoint exposes a WASAPI loopback device at
+48 kHz. Attempting to open that loopback endpoint while Live owns the MK3 ASIO
+driver did not fail cleanly: `PyAudioWPatch` / PortAudio blocked indefinitely in
+`Pa_OpenStream`. The process was killed after 30 seconds without producing a
+stream.
+
+This is consistent with ASIO taking exclusive control of the hardware and
+bypassing the Windows audio engine. A WASAPI loopback endpoint cannot capture an
+ASIO stream.
+
+**Conclusion so far: direct passive capture of Ableton's ASIO output through the
+MK3 WDM loopback is not available.**
+
+## Candidate fallbacks
+
+1. **FlexASIO shared-WASAPI route** — Live uses FlexASIO, which opens the MK3
+   WDM output in shared mode. The application then captures the MK3 loopback
+   endpoint. This changes Live's ASIO driver and adds shared-mode latency, but it
+   is entirely software and does not require a device on Live's master.
+2. **Master insert tap** — a Max for Live/VST device on Live's master sends
+   analysis data or audio to the application. This preserves MK3 ASIO and is the
+   most reliable capture point, but requires the user to add a device to the Live
+   set.
+3. **Physical loopback** — MK3 outputs to a second audio interface and capture
+   there. Reliable but requires extra hardware; not suitable as the primary
+   product path.
+
+The plan's preferred order is master insert first, FlexASIO second. FlexASIO is
+already installed and can be tested without building a plugin, so it is being
+tested first for evidence.
+
+## FlexASIO route — isolated test result
+
+With Live closed, FlexASIO was configured for:
+
+- backend: Windows WASAPI (shared mode)
+- output: `Main (Maschine MK3 WDM Audio)`
+- input: disabled
+- buffer: 480 samples at 48 kHz
+
+`FlexASIOTest.exe` played a 1 kHz float32 stereo tone through FlexASIO and passed
+all 1000 buffer switches. The WASAPI loopback probe simultaneously captured the
+MK3 Main endpoint:
+
+- 288,768 frames in 6.04 s
+- channel peaks 0.621 FS / 0.621 FS
+- RMS -13.2 dBFS / -13.3 dBFS
+- FlexASIO reported 2400 samples (50 ms) output latency
+
+This proves the software route works: Live can use FlexASIO, and a separate
+process can capture the MK3 WDM loopback without exclusive-access conflicts.
+
+## FlexASIO route — Live end-to-end result
+
+Live was switched to FlexASIO with a 48 kHz sample rate and 480-sample buffer.
+Live's log reports:
+
+- Driver: FlexASIO
+- Input channels: 0
+- Output channels: 2
+- Buffer: 480 samples (min = max = default)
+- Sample type: `ASIOSTFloat32LSB`
+- No streaming errors in the captured log window
+
+The loopback probe recorded 480,256 frames in 10.01 s:
+
+- channel peaks 1.000 FS / 1.000 FS
+- RMS -16.55 dBFS / -16.63 dBFS
+
+So the software-only route is functional end to end. Its costs are:
+
+- Live's audio driver is now FlexASIO, not the MK3 ASIO driver.
+- FlexASIO exposes 0 input channels in this configuration, so the MK3 inputs
+  disappear from Live.
+- FlexASIO reports about 50 ms output latency at 480 samples/48 kHz.
+- Shared-mode WASAPI adds a dependency on the Windows audio engine.
+
+The remaining decision is whether those trade-offs are acceptable. If not, the
+master-insert tap is the fallback that preserves MK3 ASIO and low-latency
+monitoring.
+
+## Master-insert tap — chosen primary path
+
+A Max for Live master tap has been generated from Python with `py2max`:
+
+- Source generator: `tools/m4l-tap/build_tap.py`
+- Device: `tools/m4l-tap/OpenMachina Tap.amxd`
+- Installed copy: `Documents\Ableton\User Library\Presets\Audio Effects\OpenMachina Tap.amxd`
+
+The device receives Live's master audio through `plugin~`, passes it through
+`plugout~`, and sends four OSC messages at roughly 29 Hz:
+
+```text
+/mk3/audio/peakL
+/mk3/audio/peakR
+/mk3/audio/rmsL
+/mk3/audio/rmsR
+```
+
+Validation:
+
+- The first build used `plugin~ 2` / `plugout~ 2` and passed only the left
+  channel through.
+- It was rebuilt with plain `plugin~` / `plugout~` so the default stereo
+  configuration is used.
+- Stereo pass-through and clean audio were confirmed by listening.
+- `python-osc` received 3,456 messages in 30 seconds from the rebuilt device.
+- `mk3-lab monitor --fps 8 --seconds 20` received both L/R values and rendered
+  160 display frames in 20 seconds.
+- Both MK3 displays showed the OpenMachina dashboard with moving meters.
+- Live remained on the MK3 ASIO driver at 96 kHz / 384 samples; no FlexASIO
+  switch is required.
+
+The monitor currently renders full frames at 8 fps. The next optimization is
+dirty-rectangle updates and a spectrum feed.
+
+This makes the master tap the primary audio path. FlexASIO remains an optional
+software-only fallback for users who do not want a device on the Live master.
+
+## Test assets
+
+- FlexASIO config: `C:\Users\Administrator\FlexASIO.toml`
+  (`Windows WASAPI`, output `Main (Maschine MK3 WDM Audio)`, shared mode).
+- Test tone: `C:\Users\Administrator\AppData\Local\Temp\opencode\flexasio-test.wav`
+  (10 s, 1 kHz, stereo, 48 kHz).
+- Probe: `tools/audio-probe/loopback_probe.py`.
+
+The global FlexASIO config is a lab artifact. Restore/remove it after the
+experiment so it does not silently change other applications.
