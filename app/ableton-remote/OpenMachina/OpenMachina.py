@@ -12,6 +12,7 @@ Control messages:
     /live/track/select <index>
     /live/track/volume <0..1>
     /live/track/volume/relative <delta>
+    /live/track/volume/relative_at <track_index> <delta>
     /live/track/pan <-1..1>
     /live/track/pan/relative <delta>
     /live/track/mute <0|1>
@@ -20,6 +21,7 @@ Control messages:
     /live/track/send/relative <index> <delta>
     /live/device/param <device_index> <param_index> <0..1>
     /live/device/param/relative <device_index> <param_index> <delta>
+    /live/device/on <device_index> <0|1>
     /live/clip/launch <track_index> <slot_index>
     /live/scene/launch <scene_index>
     /live/refresh
@@ -218,6 +220,13 @@ class OpenMachina(ControlSurface):
         elif address == "/live/track/volume/relative" and selected is not None and values:
             parameter = selected.mixer_device.volume
             parameter.value = max(0.0, min(1.0, float(parameter.value) + float(values[0])))
+        elif address == "/live/track/volume/relative_at" and len(values) >= 2:
+            track_index = int(values[0])
+            if 0 <= track_index < len(tracks):
+                parameter = tracks[track_index].mixer_device.volume
+                parameter.value = max(
+                    0.0, min(1.0, float(parameter.value) + float(values[1]))
+                )
         elif address == "/live/track/pan" and selected is not None and values:
             selected.mixer_device.panning.value = max(-1.0, min(1.0, float(values[0])))
         elif address == "/live/track/pan/relative" and selected is not None and values:
@@ -246,6 +255,15 @@ class OpenMachina(ControlSurface):
                 self._adjust_device_parameter(
                     selected, int(values[0]), int(values[1]), float(values[2])
                 )
+        elif address == "/live/device/on" and selected is not None and len(values) >= 2:
+            devices = list(selected.devices)
+            device_index = int(values[0])
+            if 0 <= device_index < len(devices):
+                enabled = bool(int(values[1]))
+                for parameter in devices[device_index].parameters:
+                    if parameter.name == "Device On":
+                        parameter.value = 1.0 if enabled else 0.0
+                        break
         elif address == "/live/clip/launch" and len(values) >= 2:
             track_index = int(values[0])
             slot_index = int(values[1])

@@ -159,6 +159,13 @@ impl AbletonClient {
         )
     }
 
+    pub fn adjust_track_volume(&self, track: usize, delta: f64) -> Result<()> {
+        self.send(
+            "/live/track/volume/relative_at",
+            &[OscArg::Int(track as i32), OscArg::Float(delta as f32)],
+        )
+    }
+
     pub fn set_pan(&self, value: f64) -> Result<()> {
         self.send(
             "/live/track/pan",
@@ -219,6 +226,13 @@ impl AbletonClient {
                 OscArg::Int(parameter as i32),
                 OscArg::Float(delta as f32),
             ],
+        )
+    }
+
+    pub fn set_device_on(&self, device: usize, enabled: bool) -> Result<()> {
+        self.send(
+            "/live/device/on",
+            &[OscArg::Int(device as i32), OscArg::Int(i32::from(enabled))],
         )
     }
 

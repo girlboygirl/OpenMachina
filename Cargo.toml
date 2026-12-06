@@ -18,8 +18,8 @@ rust-version = "1.85"
 
 [workspace.dependencies]
 anyhow = "1"
+ab_glyph = "0.2"
 clap = { version = "4", features = ["derive"] }
-font8x8 = "0.3"
 hidapi = "2"
 midir = "0.10"
 rusb = "0.9"

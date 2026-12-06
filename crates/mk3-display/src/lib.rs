@@ -5,10 +5,24 @@
 //! the caller only transfers the regions that actually changed. This keeps the
 //! bulk display path cheap enough for live meters.
 
-use font8x8::{BASIC_FONTS, UnicodeFonts};
-use mk3_protocol::{DISPLAY_HEIGHT, DISPLAY_WIDTH, Rect};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use ab_glyph::{Font, FontVec, PxScale, ScaleFont};
+use mk3_protocol::{DISPLAY_HEIGHT, DISPLAY_WIDTH, Rect, rgb565};
 
 const TILE: usize = 16;
+const FONT_BYTES: &[u8] = include_bytes!("../assets/IBMPlexMono-Regular.ttf");
+
+struct CachedGlyph {
+    width: usize,
+    height: usize,
+    left: i32,
+    top: i32,
+    advance: f32,
+    coverage: Vec<u8>,
+}
 
 pub struct Canvas {
     pub width: usize,
@@ -16,16 +30,22 @@ pub struct Canvas {
     pixels: Vec<u16>,
     sent: Vec<u16>,
     sent_valid: bool,
+    font: FontVec,
+    glyphs: RefCell<HashMap<(char, u32), Rc<CachedGlyph>>>,
 }
 
 impl Canvas {
     pub fn new(width: usize, height: usize) -> Self {
+        let font = FontVec::try_from_vec(FONT_BYTES.to_vec())
+            .expect("embedded IBM Plex Mono font must be valid");
         Self {
             width,
             height,
             pixels: vec![0; width * height],
             sent: vec![0; width * height],
             sent_valid: false,
+            font,
+            glyphs: RefCell::new(HashMap::new()),
         }
     }
 
@@ -61,32 +81,116 @@ impl Canvas {
         }
     }
 
+    /// Draw text with the embedded IBM Plex Mono. `scale` maps to 10/20/30 px.
     pub fn draw_text(&mut self, text: &str, x: i32, y: i32, scale: i32, color: u16) {
-        let mut cursor = x;
+        let size = 10.0 * scale.max(1) as f32;
+        let ascent = self.font.as_scaled(PxScale::from(size)).ascent();
+        let mut cursor = x as f32;
+        let mut baseline = y as f32 + ascent;
+
         for character in text.chars() {
-            let Some(glyph) = BASIC_FONTS.get(character) else {
-                cursor += 8 * scale;
+            if character == '\n' {
+                cursor = x as f32;
+                baseline += size * 1.25;
+                continue;
+            }
+            let Some(glyph) = self.glyph(character, size) else {
                 continue;
             };
-            for (row, bits) in glyph.iter().enumerate() {
-                for column in 0..8 {
-                    if bits & (1 << column) != 0 {
-                        self.fill_rect(
-                            cursor + column * scale,
-                            y + row as i32 * scale,
-                            scale,
-                            scale,
+            let glyph_x = (cursor + glyph.left as f32).round() as i32;
+            let glyph_y = (baseline + glyph.top as f32).round() as i32;
+            for row in 0..glyph.height {
+                for column in 0..glyph.width {
+                    let coverage = glyph.coverage[row * glyph.width + column];
+                    if coverage != 0 {
+                        self.blend_pixel(
+                            glyph_x + column as i32,
+                            glyph_y + row as i32,
                             color,
+                            f32::from(coverage) / 255.0,
                         );
                     }
                 }
             }
-            cursor += 8 * scale;
+            cursor += glyph.advance;
         }
     }
 
-    pub fn text_width(text: &str, scale: i32) -> i32 {
-        text.chars().count() as i32 * 8 * scale
+    pub fn text_width(&self, text: &str, scale: i32) -> i32 {
+        let size = 10.0 * scale.max(1) as f32;
+        let scaled = self.font.as_scaled(PxScale::from(size));
+        text.chars()
+            .filter(|character| *character != '\n')
+            .map(|character| scaled.h_advance(self.font.glyph_id(character)))
+            .sum::<f32>() as i32
+    }
+
+    fn glyph(&self, character: char, size: f32) -> Option<Rc<CachedGlyph>> {
+        let key = (character, size.to_bits());
+        if let Some(glyph) = self.glyphs.borrow().get(&key) {
+            return Some(glyph.clone());
+        }
+
+        let scaled = self.font.as_scaled(PxScale::from(size));
+        let glyph_id = self.font.glyph_id(character);
+        let advance = scaled.h_advance(glyph_id);
+        let cached = if let Some(outline) = self.font.outline_glyph(scaled.scaled_glyph(character))
+        {
+            let bounds = outline.px_bounds();
+            let left = bounds.min.x.floor() as i32;
+            let top = bounds.min.y.floor() as i32;
+            let width = (bounds.max.x.ceil() as i32 - left).max(0) as usize;
+            let height = (bounds.max.y.ceil() as i32 - top).max(0) as usize;
+            let mut coverage = vec![0u8; width * height];
+            outline.draw(|glyph_x, glyph_y, value| {
+                let x = glyph_x as usize;
+                let y = glyph_y as usize;
+                if x < width && y < height {
+                    coverage[y * width + x] = (value.clamp(0.0, 1.0) * 255.0).round() as u8;
+                }
+            });
+            CachedGlyph {
+                width,
+                height,
+                left,
+                top,
+                advance,
+                coverage,
+            }
+        } else {
+            CachedGlyph {
+                width: 0,
+                height: 0,
+                left: 0,
+                top: 0,
+                advance,
+                coverage: Vec::new(),
+            }
+        };
+
+        let cached = Rc::new(cached);
+        self.glyphs.borrow_mut().insert(key, cached.clone());
+        Some(cached)
+    }
+
+    fn blend_pixel(&mut self, x: i32, y: i32, color: u16, alpha: f32) {
+        if x < 0 || y < 0 || x >= self.width as i32 || y >= self.height as i32 {
+            return;
+        }
+        let index = y as usize * self.width + x as usize;
+        if alpha >= 0.99 {
+            self.pixels[index] = color;
+            return;
+        }
+        let background = self.pixels[index];
+        let (br, bg, bb) = decode_rgb565(background);
+        let (fr, fg, fb) = decode_rgb565(color);
+        let mix = |a: u8, b: u8| {
+            (f32::from(a) * (1.0 - alpha) + f32::from(b) * alpha)
+                .round()
+                .clamp(0.0, 255.0) as u8
+        };
+        self.pixels[index] = rgb565(mix(br, fr), mix(bg, fg), mix(bb, fb));
     }
 
     /// Return the merged dirty rectangles and mark those pixels as sent.
@@ -201,6 +305,17 @@ struct TileRun {
     ty: usize,
     tw: usize,
     th: usize,
+}
+
+fn decode_rgb565(color: u16) -> (u8, u8, u8) {
+    let red = ((color >> 11) & 0x1f) as u8;
+    let green = ((color >> 5) & 0x3f) as u8;
+    let blue = (color & 0x1f) as u8;
+    (
+        (red << 3) | (red >> 2),
+        (green << 2) | (green >> 4),
+        (blue << 3) | (blue >> 2),
+    )
 }
 
 fn merge_tiles(dirty: &[bool], columns: usize, rows: usize) -> Vec<TileRun> {

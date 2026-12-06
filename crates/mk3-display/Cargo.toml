@@ -7,5 +7,5 @@ rust-version.workspace = true
 description = "Framebuffer, drawing and dirty-rectangle tracking for the Maschine MK3 displays"
 
 [dependencies]
-font8x8 = { workspace = true }
+ab_glyph = { workspace = true }
 mk3-protocol = { path = "../mk3-protocol" }
