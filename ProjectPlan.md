@@ -328,6 +328,8 @@ Status as of 2026-12-06.
   volume/pan/sends/device parameters and a two-screen status dashboard.
 - Ableton-driven LED feedback is confirmed on hardware: Play/Record/Group A
   lit while playing and recording on the selected track. LEDs clear on exit.
+- Selected-track Mute and Solo shortcuts and their LEDs are implemented; they
+  still need a hardware press test.
 
 ### Corrected assumptions
 

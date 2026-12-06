@@ -68,6 +68,7 @@ connections.
 | Play / Stop | Transport |
 | Record | Toggle record |
 | Group A–H (`g1`..`g8`) | Select track 1–8 |
+| Mute / Solo | Toggle selected-track mute / solo |
 | Left / Right arrows | Previous / next track |
 | Master wheel | Previous / next track |
 | Pads 1–16 | Launch the matching clip in the selected track |

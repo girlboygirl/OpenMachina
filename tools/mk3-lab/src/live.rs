@@ -181,7 +181,16 @@ fn handle_input(
         InputEvent::Button { name, pressed } if pressed => {
             if matches!(
                 name.as_str(),
-                "play" | "stop" | "recCountIn" | "arrowLeft" | "arrowRight" | "d1" | "d2" | "scene"
+                "play"
+                    | "stop"
+                    | "recCountIn"
+                    | "muteChoke"
+                    | "solo"
+                    | "arrowLeft"
+                    | "arrowRight"
+                    | "d1"
+                    | "d2"
+                    | "scene"
             ) || name.starts_with('g')
             {
                 println!("[LIVE] button {name}");
@@ -192,6 +201,24 @@ fn handle_input(
                 client.stop()?;
             } else if name == "recCountIn" {
                 client.record(None)?;
+            } else if name == "muteChoke" {
+                let muted = !state
+                    .selected_track()
+                    .map(|track| track.mute)
+                    .unwrap_or(false);
+                client.set_mute(muted)?;
+                if let Some(track) = state.tracks.get_mut(state.selected_track.max(0) as usize) {
+                    track.mute = muted;
+                }
+            } else if name == "solo" {
+                let solo = !state
+                    .selected_track()
+                    .map(|track| track.solo)
+                    .unwrap_or(false);
+                client.set_solo(solo)?;
+                if let Some(track) = state.tracks.get_mut(state.selected_track.max(0) as usize) {
+                    track.solo = solo;
+                }
             } else if let Some(index) = name
                 .strip_prefix('g')
                 .and_then(|value| value.parse::<usize>().ok())
@@ -324,6 +351,36 @@ fn update_leds(
         config,
         "recCountIn",
         if have_state && state.recording { 63 } else { 0 },
+    )?;
+    set_named_button_led(
+        &mut buttons,
+        config,
+        "muteChoke",
+        if have_state
+            && state
+                .selected_track()
+                .map(|track| track.mute)
+                .unwrap_or(false)
+        {
+            63
+        } else {
+            0
+        },
+    )?;
+    set_named_button_led(
+        &mut buttons,
+        config,
+        "solo",
+        if have_state
+            && state
+                .selected_track()
+                .map(|track| track.solo)
+                .unwrap_or(false)
+        {
+            63
+        } else {
+            0
+        },
     )?;
     for index in 1..=8 {
         let selected = have_state && state.selected_track == index - 1;
