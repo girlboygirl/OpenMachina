@@ -133,8 +133,9 @@ Validation:
 - Live remained on the MK3 ASIO driver at 96 kHz / 384 samples; no FlexASIO
   switch is required.
 
-The monitor currently renders full frames at 8 fps. The next optimization is
-dirty-rectangle updates and a spectrum feed.
+The monitor now uses `mk3-display` dirty-rectangle tracking. The current
+dashboard sends about 3.6 bulk transfers per display frame at 10 fps instead of
+a full frame per screen. The next optimization is a spectrum feed.
 
 This makes the master tap the primary audio path. FlexASIO remains an optional
 software-only fallback for users who do not want a device on the Live master.

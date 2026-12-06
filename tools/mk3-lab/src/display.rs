@@ -11,7 +11,7 @@ use mk3_protocol::{
     DISPLAY_HEIGHT, DISPLAY_WIDTH, DisplayFormat, DisplayId, Rect, encode_frame, rgb565,
 };
 
-use crate::display_device::DisplayConnection;
+use mk3_hardware::Mk3Display;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum FormatChoice {
@@ -61,7 +61,7 @@ pub fn run(args: Args) -> Result<()> {
         DisplayChoice::Both => &[DisplayId::Left, DisplayId::Right],
     };
 
-    let connection = DisplayConnection::open()?;
+    let connection = Mk3Display::open()?;
     println!(
         "Opened MK3 display interface {}.",
         mk3_protocol::IFACE_DISPLAY

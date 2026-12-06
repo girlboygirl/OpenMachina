@@ -9,7 +9,7 @@ use mk3_protocol::{
     parse_report,
 };
 
-use crate::device::HidConnection;
+use mk3_hardware::Mk3Hid;
 
 #[derive(Debug, ClapArgs)]
 pub struct Args {
@@ -26,7 +26,7 @@ pub struct Args {
 
 pub fn run(args: Args) -> Result<()> {
     let config = ControllerConfig::load_embedded().context("failed to load MK3 config")?;
-    let connection = HidConnection::open()?;
+    let connection = Mk3Hid::open()?;
     println!("Connected: {}", connection.summary.path);
     println!(
         "product={:?} interface={} usage=0x{:04x}:0x{:04x}",

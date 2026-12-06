@@ -1,51 +1,62 @@
-//! Watch the MK3 across unplug/replug cycles and keep reading HID input.
+//! Watch the MK3 across unplug/replug cycles using the background event stream.
 
-use std::time::Duration;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+use std::sync::mpsc::RecvTimeoutError;
+use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use clap::Args as ClapArgs;
-use mk3_protocol::{ControllerConfig, InReport, parse_report};
-
-use crate::device::HidConnection;
+use mk3_hardware::{DeviceEvent, Mk3Hid};
+use mk3_protocol::ControllerConfig;
 
 #[derive(Debug, ClapArgs)]
 pub struct Args {
     /// Delay between presence polls while disconnected.
     #[arg(long, default_value_t = 1)]
     pub poll_secs: u64,
+    /// Stop after this many seconds (default: run until Ctrl+C).
+    #[arg(long)]
+    pub seconds: Option<u64>,
 }
 
 pub fn run(args: Args) -> Result<()> {
     let config = ControllerConfig::load_embedded()?;
     let poll = Duration::from_secs(args.poll_secs.max(1));
     let mut was_present = false;
+    let started = Instant::now();
+    let deadline = args
+        .seconds
+        .map(|seconds| started + Duration::from_secs(seconds));
 
     loop {
-        match HidConnection::open() {
-            Ok(connection) => {
+        if let Some(seconds) = args.seconds {
+            if started.elapsed() >= Duration::from_secs(seconds) {
+                break;
+            }
+        }
+        match Mk3Hid::open() {
+            Ok(hid) => {
                 was_present = true;
                 println!(
                     "[WATCH] connected: {} (interface {}, usage 0x{:04x}:0x{:04x})",
-                    connection.summary.path,
-                    connection.summary.interface_number,
-                    connection.summary.usage_page,
-                    connection.summary.usage
+                    hid.summary.path,
+                    hid.summary.interface_number,
+                    hid.summary.usage_page,
+                    hid.summary.usage
                 );
-                let mut buffer = [0u8; 256];
-                loop {
-                    match connection.device.read_timeout(&mut buffer, 500) {
-                        Ok(0) => continue,
-                        Ok(read) => {
-                            let raw = &buffer[..read];
-                            let data = if matches!(raw.first(), Some(1 | 2)) {
-                                raw
-                            } else if raw.len() > 1 && matches!(raw.get(1), Some(1 | 2)) {
-                                &raw[1..]
-                            } else {
-                                raw
-                            };
-                            match parse_report(data, &config) {
-                                Ok(InReport::Controls(frame)) => {
+
+                let stop = Arc::new(AtomicBool::new(false));
+                match hid.spawn_reader(config.clone(), stop) {
+                    Ok(mut reader) => {
+                        loop {
+                            if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+                                reader.stop();
+                                return Ok(());
+                            }
+                            match reader.events.recv_timeout(Duration::from_millis(500)) {
+                                Ok(DeviceEvent::Connected) => {}
+                                Ok(DeviceEvent::Controls(frame)) => {
                                     let pressed: Vec<&str> = frame
                                         .buttons
                                         .iter()
@@ -55,31 +66,33 @@ pub fn run(args: Args) -> Result<()> {
                                         .collect();
                                     println!(
                                         "[WATCH] controls len={} master={} pressed=[{}]",
-                                        data.len(),
+                                        frame.raw.len(),
                                         frame.master_step,
                                         pressed.join(", ")
                                     );
                                 }
-                                Ok(InReport::Pads(frame)) => {
+                                Ok(DeviceEvent::Pads(frame)) => {
                                     println!(
                                         "[WATCH] pads len={} samples={:?}",
-                                        data.len(),
+                                        frame.raw.len(),
                                         frame.samples
                                     );
                                 }
-                                Err(error) => {
-                                    println!(
-                                        "[WATCH] report 0x{:02x} len={} decode error: {error}",
-                                        data.first().copied().unwrap_or(0),
-                                        data.len()
-                                    );
+                                Ok(DeviceEvent::Disconnected(error)) => {
+                                    println!("[WATCH] disconnected: {error}");
+                                    break;
                                 }
+                                Ok(DeviceEvent::Error(error)) => {
+                                    println!("[WATCH] decode error: {error}");
+                                }
+                                Err(RecvTimeoutError::Timeout) => continue,
+                                Err(RecvTimeoutError::Disconnected) => break,
                             }
                         }
-                        Err(error) => {
-                            println!("[WATCH] disconnected: {error}");
-                            break;
-                        }
+                        reader.stop();
+                    }
+                    Err(error) => {
+                        println!("[WATCH] failed to start reader: {error:#}");
                     }
                 }
             }
@@ -92,4 +105,6 @@ pub fn run(args: Args) -> Result<()> {
             }
         }
     }
+
+    Ok(())
 }

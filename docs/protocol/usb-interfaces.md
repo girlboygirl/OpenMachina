@@ -80,7 +80,10 @@ Two public layouts exist:
    alternative.
 
 Legacy16 full-frame transfers are 261,148 bytes per display and take roughly
-50 ms on this machine. Header fields:
+50 ms on this machine. The reusable `mk3-display` crate compares 16x16 tiles
+against the last sent frame and emits only the merged dirty rectangles. On the
+current dashboard this averages about 3.6 bulk transfers per display frame at
+10 fps, versus two full-frame transfers. Header fields:
 
 - byte 0: `0x84`
 - byte 2: display index (0 left, 1 right)

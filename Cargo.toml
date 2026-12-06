@@ -2,6 +2,8 @@
 resolver = "2"
 members = [
     "crates/mk3-protocol",
+    "crates/mk3-display",
+    "crates/mk3-hardware",
     "tools/mk3-lab",
 ]
 

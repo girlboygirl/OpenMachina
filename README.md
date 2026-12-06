@@ -18,8 +18,13 @@ application is built.
 - HID input, LED output and display output are all confirmed on hardware.
 - A Max for Live master tap sends stereo peak/RMS levels over OSC while Live
   keeps using the MK3 ASIO driver.
-- Stereo pass-through and the live dashboard on both MK3 displays are confirmed
-  working at 8 fps.
+- Stereo pass-through and the live dashboard on both MK3 displays are confirmed.
+- The reusable `mk3-hardware` crate owns HID discovery, a background input event
+  stream and the WinUSB display handle.
+- The reusable `mk3-display` crate owns the framebuffer, text drawing and
+  dirty-rectangle tracking. The monitor sends only changed regions (about 3.6
+  bulk transfers per frame at 10 fps on the current dashboard) and reconnects
+  the display handle if it disappears.
 - Direct WASAPI loopback of the MK3 while Live owns ASIO is unavailable.
   FlexASIO was validated as an optional fallback but its global test config
   has been removed. See `docs/decisions/0002-audio-capture.md`.
@@ -38,7 +43,7 @@ cargo run -p mk3-lab -- leds --mode all
 cargo run -p mk3-lab -- leds --mode walk
 cargo run -p mk3-lab -- leds --mode off
 cargo run -p mk3-lab -- display --display both --pattern bars
-cargo run -p mk3-lab -- monitor --fps 8
+cargo run -p mk3-lab -- monitor --fps 10
 ```
 
 `input` waits for physical controls; press one control at a time when mapping
@@ -59,6 +64,8 @@ Drag **OpenMachina Tap** onto Live's Master track and play audio. See
 
 ```text
 crates/mk3-protocol/   Pure wire-format codecs and mapping data
+crates/mk3-hardware/   HID discovery, background input events, WinUSB display transport
+crates/mk3-display/    Framebuffer, text drawing and dirty-rectangle tracking
 tools/mk3-lab/         Diagnostic CLI (inspect/input/leds/display/monitor/watch)
 tools/m4l-tap/         Max for Live master tap and generator
 tools/audio-probe/     WASAPI/OSC feasibility probes

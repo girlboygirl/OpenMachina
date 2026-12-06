@@ -2,13 +2,12 @@
 
 use anyhow::{Context, Result};
 use clap::Args as ClapArgs;
-use hidapi::HidApi;
+use mk3_hardware::hid::{Api, DeviceInfo, mk3_devices, summarize};
 use mk3_protocol::{
     ControllerConfig, HID_USAGE_PAGE_VENDOR, HID_USAGE_VENDOR, IFACE_DISPLAY, IFACE_HID, PID_MK3,
     VID_NI,
 };
 
-use crate::device;
 use crate::windows_info;
 
 #[derive(Debug, ClapArgs)]
@@ -26,14 +25,14 @@ pub struct Args {
 
 pub fn run(args: Args) -> Result<()> {
     let config = ControllerConfig::load_embedded().context("failed to load embedded MK3 config")?;
-    let api = HidApi::new().context("failed to initialise hidapi")?;
-    let devices = device::mk3_hid_devices(&api);
+    let api = Api::new().context("failed to initialise hidapi")?;
+    let devices = mk3_devices(&api);
 
     if args.json {
         let values: Vec<_> = devices
             .iter()
             .map(|info| {
-                let summary = device::summarize(info);
+                let summary = summarize(info);
                 serde_json::json!({
                     "path": summary.path,
                     "manufacturer": summary.manufacturer,
@@ -101,7 +100,7 @@ pub fn run(args: Args) -> Result<()> {
     Ok(())
 }
 
-fn print_text(config: &ControllerConfig, devices: &[&hidapi::DeviceInfo]) {
+fn print_text(config: &ControllerConfig, devices: &[&DeviceInfo]) {
     println!("Maschine MK3 hardware lab");
     println!("========================");
     println!(
@@ -129,7 +128,7 @@ fn print_text(config: &ControllerConfig, devices: &[&hidapi::DeviceInfo]) {
     }
 
     for (index, info) in devices.iter().enumerate() {
-        let summary = device::summarize(info);
+        let summary = summarize(info);
         println!();
         println!("  [{index}] {}", summary.path);
         if let Some(product) = &summary.product {

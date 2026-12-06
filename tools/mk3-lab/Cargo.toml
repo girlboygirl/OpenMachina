@@ -9,8 +9,8 @@ description = "Hardware diagnostic lab for the Maschine MK3"
 [dependencies]
 anyhow = { workspace = true }
 clap = { workspace = true }
-font8x8 = { workspace = true }
 hidapi = { workspace = true }
+mk3-display = { path = "../../crates/mk3-display" }
+mk3-hardware = { path = "../../crates/mk3-hardware" }
 mk3-protocol = { path = "../../crates/mk3-protocol" }
-rusb = { workspace = true }
 serde_json = { workspace = true }

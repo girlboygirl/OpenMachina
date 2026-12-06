@@ -10,7 +10,7 @@ use mk3_protocol::{
     blank_button_leds, encode_button_leds, encode_pad_leds, fill_button_leds,
 };
 
-use crate::device::HidConnection;
+use mk3_hardware::Mk3Hid;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum Mode {
@@ -38,7 +38,7 @@ pub struct Args {
 
 pub fn run(args: Args) -> Result<()> {
     let config = ControllerConfig::load_embedded().context("failed to load MK3 config")?;
-    let connection = HidConnection::open()?;
+    let connection = Mk3Hid::open()?;
     println!("Connected: {}", connection.summary.path);
     println!(
         "LED test mode={:?} brightness={} delay={}ms",
@@ -90,7 +90,7 @@ pub fn run(args: Args) -> Result<()> {
     Ok(())
 }
 
-fn walk(connection: &HidConnection, config: &ControllerConfig, args: &Args) -> Result<()> {
+fn walk(connection: &Mk3Hid, config: &ControllerConfig, args: &Args) -> Result<()> {
     let delay = Duration::from_millis(args.delay_ms);
     let brightness = args.brightness.min(config.led_brightest_value);
     let slots = config.button_led_slots();
@@ -134,11 +134,10 @@ fn walk(connection: &HidConnection, config: &ControllerConfig, args: &Args) -> R
     Ok(())
 }
 
-fn write_button_report(connection: &HidConnection, values: &[u8; BUTTON_LED_SLOTS]) -> Result<()> {
+fn write_button_report(connection: &Mk3Hid, values: &[u8; BUTTON_LED_SLOTS]) -> Result<()> {
     let report = encode_button_leds(values);
     let written = connection
-        .device
-        .write(&report)
+        .write_report(&report)
         .context("HID write of report 0x80 failed")?;
     if written != report.len() {
         eprintln!(
@@ -150,14 +149,13 @@ fn write_button_report(connection: &HidConnection, values: &[u8; BUTTON_LED_SLOT
 }
 
 fn write_pad_report(
-    connection: &HidConnection,
+    connection: &Mk3Hid,
     strip: &[u8; TOUCHSTRIP_LED_COUNT],
     pads: &[u8; PAD_COUNT],
 ) -> Result<()> {
     let report = encode_pad_leds(strip, pads);
     let written = connection
-        .device
-        .write(&report)
+        .write_report(&report)
         .context("HID write of report 0x81 failed")?;
     if written != report.len() {
         eprintln!(

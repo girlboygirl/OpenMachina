@@ -1,7 +1,7 @@
-//! Simple RGB565 dashboard rendering for the two MK3 displays.
+//! OpenMachina dashboard drawing on top of the reusable `mk3-display` canvas.
 
-use font8x8::{BASIC_FONTS, UnicodeFonts};
-use mk3_protocol::{DISPLAY_HEIGHT, DISPLAY_WIDTH, rgb565};
+use mk3_display::Canvas;
+use mk3_protocol::{DISPLAY_WIDTH, rgb565};
 
 pub const BG: u16 = rgb565(8, 10, 16);
 pub const PANEL: u16 = rgb565(22, 26, 36);
@@ -14,61 +14,6 @@ pub const YELLOW: u16 = rgb565(250, 210, 60);
 pub const ORANGE: u16 = rgb565(250, 140, 40);
 pub const RED: u16 = rgb565(250, 64, 72);
 pub const CYAN: u16 = rgb565(60, 210, 240);
-
-pub struct Canvas {
-    pub pixels: Vec<u16>,
-}
-
-impl Canvas {
-    pub fn new() -> Self {
-        Self {
-            pixels: vec![0; DISPLAY_WIDTH * DISPLAY_HEIGHT],
-        }
-    }
-
-    pub fn clear(&mut self, color: u16) {
-        self.pixels.fill(color);
-    }
-
-    pub fn fill_rect(&mut self, x: i32, y: i32, width: i32, height: i32, color: u16) {
-        let start_x = x.max(0);
-        let start_y = y.max(0);
-        let end_x = (x + width).min(DISPLAY_WIDTH as i32);
-        let end_y = (y + height).min(DISPLAY_HEIGHT as i32);
-        if start_x >= end_x || start_y >= end_y {
-            return;
-        }
-        for row in start_y..end_y {
-            let start = row as usize * DISPLAY_WIDTH + start_x as usize;
-            let end = row as usize * DISPLAY_WIDTH + end_x as usize;
-            self.pixels[start..end].fill(color);
-        }
-    }
-
-    pub fn draw_text(&mut self, text: &str, x: i32, y: i32, scale: i32, color: u16) {
-        let mut cursor = x;
-        for character in text.chars() {
-            let Some(glyph) = BASIC_FONTS.get(character) else {
-                cursor += 8 * scale;
-                continue;
-            };
-            for (row, bits) in glyph.iter().enumerate() {
-                for column in 0..8 {
-                    if bits & (1 << column) != 0 {
-                        self.fill_rect(
-                            cursor + column * scale,
-                            y + row as i32 * scale,
-                            scale,
-                            scale,
-                            color,
-                        );
-                    }
-                }
-            }
-            cursor += 8 * scale;
-        }
-    }
-}
 
 pub struct Levels {
     pub peak_l: f32,
@@ -115,14 +60,14 @@ fn level_norm(db: f32) -> f32 {
     ((db + 60.0) / 60.0).clamp(0.0, 1.0)
 }
 
-pub fn render_dashboard(
+pub fn draw_dashboard(
+    left: &mut Canvas,
+    right: &mut Canvas,
     levels: &Levels,
     peak_hold_l: f32,
     peak_hold_r: f32,
     stale: bool,
-) -> (Canvas, Canvas) {
-    let mut left = Canvas::new();
-    let mut right = Canvas::new();
+) {
     left.clear(BG);
     right.clear(BG);
 
@@ -140,7 +85,7 @@ pub fn render_dashboard(
     let peak_l_db = db(levels.peak_l);
     let peak_r_db = db(levels.peak_r);
     draw_meter(
-        &mut left,
+        left,
         Meter {
             x: 66,
             y: 108,
@@ -152,7 +97,7 @@ pub fn render_dashboard(
         },
     );
     draw_meter(
-        &mut left,
+        left,
         Meter {
             x: 276,
             y: 108,
@@ -164,15 +109,8 @@ pub fn render_dashboard(
         },
     );
 
-    draw_value(&mut left, 36, 238, "PEAK", peak_l_db, peak_r_db);
-    draw_value(
-        &mut left,
-        268,
-        238,
-        "RMS",
-        db(levels.rms_l),
-        db(levels.rms_r),
-    );
+    draw_value(left, 36, 238, "PEAK", peak_l_db, peak_r_db);
+    draw_value(left, 268, 238, "RMS", db(levels.rms_l), db(levels.rms_r));
 
     right.fill_rect(0, 0, DISPLAY_WIDTH as i32, 48, PANEL);
     right.draw_text("MASTER LEVELS", 18, 12, 3, WHITE);
@@ -233,8 +171,6 @@ pub fn render_dashboard(
         2,
         if stale { ORANGE } else { GRAY },
     );
-
-    (left, right)
 }
 
 struct Meter<'a> {

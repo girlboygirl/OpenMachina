@@ -1,14 +1,12 @@
 //! `mk3-lab` — hardware diagnostic CLI for the Maschine MK3.
 
-mod device;
+mod dashboard;
 mod display;
-mod display_device;
 mod input;
 mod inspect;
 mod leds;
 mod monitor;
 mod osc;
-mod render;
 mod watch;
 mod windows_info;
 

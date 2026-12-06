@@ -1,4 +1,4 @@
-//! Persistent WinUSB connection to the MK3 display bulk interface.
+//! WinUSB connection to the MK3 display bulk interface.
 
 use std::time::Duration;
 
@@ -8,13 +8,13 @@ use mk3_protocol::{
 };
 use rusb::{Context as RusbContext, DeviceHandle, UsbContext};
 
-pub struct DisplayConnection {
+pub struct Mk3Display {
     // Keep the libusb context alive for the lifetime of the handle.
     pub _context: RusbContext,
     pub handle: DeviceHandle<RusbContext>,
 }
 
-impl DisplayConnection {
+impl Mk3Display {
     pub fn open() -> Result<Self> {
         let context = RusbContext::new().context("failed to initialise libusb")?;
         let devices = context

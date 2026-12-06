@@ -5,12 +5,13 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use clap::Args as ClapArgs;
-use mk3_protocol::{DisplayFormat, DisplayId, Rect};
+use mk3_display::Canvas;
+use mk3_hardware::Mk3Display;
+use mk3_protocol::{DisplayFormat, DisplayId};
 
+use crate::dashboard::{self, Levels, db};
 use crate::display::FormatChoice;
-use crate::display_device::DisplayConnection;
 use crate::osc;
-use crate::render::{self, Levels, db};
 
 #[derive(Debug, ClapArgs)]
 pub struct Args {
@@ -39,22 +40,33 @@ pub fn run(args: Args) -> Result<()> {
         .set_nonblocking(true)
         .context("failed to set UDP socket non-blocking")?;
 
-    let display = DisplayConnection::open()?;
-    println!(
-        "Listening for the M4L tap on 127.0.0.1:{} and rendering at {} fps.",
-        args.port, args.fps
-    );
-    println!("Start audio in Live and keep the OpenMachina Tap on the Master track.");
+    let mut display = match Mk3Display::open() {
+        Ok(display) => Some(display),
+        Err(error) => {
+            eprintln!("Display not available yet: {error:#}");
+            None
+        }
+    };
+    let mut last_reconnect = Instant::now();
 
+    let mut left = Canvas::mk3();
+    let mut right = Canvas::mk3();
     let mut levels = Levels::default();
     let mut hold_l = -120.0f32;
     let mut hold_r = -120.0f32;
     let mut last_packet = Instant::now();
     let mut last_status = Instant::now();
     let mut frames = 0u64;
+    let mut transfers = 0u64;
     let mut buffer = [0u8; 2048];
     let frame_budget = Duration::from_secs_f32(1.0 / args.fps.max(1) as f32);
     let started = Instant::now();
+
+    println!(
+        "Listening for the M4L tap on 127.0.0.1:{} and rendering at {} fps.",
+        args.port, args.fps
+    );
+    println!("Start audio in Live and keep the OpenMachina Tap on the Master track.");
 
     loop {
         if let Some(seconds) = args.seconds {
@@ -98,14 +110,46 @@ pub fn run(args: Args) -> Result<()> {
             hold_r = (hold_r - 0.8).max(-120.0);
         }
 
-        let (left, right) = render::render_dashboard(&levels, hold_l, hold_r, stale);
-        display.send_frame(format, DisplayId::Left, Rect::FULL, &left.pixels)?;
-        display.send_frame(format, DisplayId::Right, Rect::FULL, &right.pixels)?;
-        frames += 1;
+        dashboard::draw_dashboard(&mut left, &mut right, &levels, hold_l, hold_r, stale);
+
+        if display.is_none() && last_reconnect.elapsed() >= Duration::from_secs(1) {
+            last_reconnect = Instant::now();
+            match Mk3Display::open() {
+                Ok(reconnected) => {
+                    println!("Display reconnected.");
+                    display = Some(reconnected);
+                    left.invalidate();
+                    right.invalidate();
+                }
+                Err(error) => {
+                    eprintln!("Display reconnect failed: {error:#}");
+                }
+            }
+        }
+
+        if let Some(active_display) = display.as_ref() {
+            let result = send_updates(active_display, format, DisplayId::Left, &mut left).and_then(
+                |left_count| {
+                    send_updates(active_display, format, DisplayId::Right, &mut right)
+                        .map(|right_count| left_count + right_count)
+                },
+            );
+            match result {
+                Ok(count) => {
+                    transfers += count;
+                    frames += 1;
+                }
+                Err(error) => {
+                    eprintln!("Display lost: {error:#}");
+                    display = None;
+                    last_reconnect = Instant::now();
+                }
+            }
+        }
 
         if last_status.elapsed() >= Duration::from_secs(1) {
             println!(
-                "peak L/R {:>6.1}/{:>6.1} dBFS  rms L/R {:>6.1}/{:>6.1} dBFS  frames={frames}  stale={stale}",
+                "peak L/R {:>6.1}/{:>6.1} dBFS  rms L/R {:>6.1}/{:>6.1} dBFS  frames={frames} transfers={transfers} stale={stale}",
                 db(levels.peak_l),
                 db(levels.peak_r),
                 db(levels.rms_l),
@@ -120,6 +164,21 @@ pub fn run(args: Args) -> Result<()> {
         }
     }
 
-    println!("Stopped after {frames} display frames.");
+    println!("Stopped after {frames} display frames and {transfers} dirty transfers.");
     Ok(())
+}
+
+fn send_updates(
+    display: &Mk3Display,
+    format: DisplayFormat,
+    id: DisplayId,
+    canvas: &mut Canvas,
+) -> Result<u64> {
+    let mut count = 0;
+    for rect in canvas.updates() {
+        let pixels = canvas.rect_pixels(rect);
+        display.send_frame(format, id, rect, &pixels)?;
+        count += 1;
+    }
+    Ok(count)
 }

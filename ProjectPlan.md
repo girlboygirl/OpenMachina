@@ -302,8 +302,14 @@ Status as of 2026-12-06.
 - A Max for Live master tap (`tools/m4l-tap/OpenMachina Tap.amxd`) sends stereo
   peak/RMS levels over OSC/UDP while Live keeps using MK3 ASIO.
 - Stereo pass-through and clean audio through the tap are confirmed.
-- `mk3-lab monitor` renders live levels on both MK3 displays at 8 fps; the
-  dashboard was visually confirmed on hardware.
+- `mk3-lab monitor` renders live levels on both MK3 displays; the dashboard was
+  visually confirmed on hardware at 8 fps.
+- The lab logic has been split into reusable crates:
+  - `mk3-hardware` — HID discovery, background input event stream and WinUSB
+    display transport.
+  - `mk3-display` — framebuffer, text drawing and dirty-rectangle tracking.
+- The monitor now transfers only changed display regions. The current dashboard
+  averages about 3.6 bulk transfers per frame at 10 fps.
 
 ### Corrected assumptions
 
@@ -322,8 +328,9 @@ Status as of 2026-12-06.
 
 ### Next implementation steps
 
-1. Dirty-rectangle display updates and a spectrum feed from the master tap.
-2. Full display/hotplug recovery in the monitor loop.
+1. Spectrum feed from the master tap and the remaining DSP metrics (true peak,
+   LUFS, stereo correlation).
+2. Verify display hotplug recovery with the monitor reconnection loop.
 3. Configuration model and profile persistence (`mk3-config`).
 4. MIDI mapping engine.
 5. Ableton Remote Script over OSC/UDP.
@@ -348,5 +355,5 @@ cargo run -p mk3-lab -- inspect --descriptor
 cargo run -p mk3-lab -- input --learn
 cargo run -p mk3-lab -- leds --mode all
 cargo run -p mk3-lab -- display --display both --pattern bars
-cargo run -p mk3-lab -- monitor --fps 8
+cargo run -p mk3-lab -- monitor --fps 10
 ```
