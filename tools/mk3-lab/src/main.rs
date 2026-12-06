@@ -1,5 +1,6 @@
 //! `mk3-lab` — hardware diagnostic CLI for the Maschine MK3.
 
+mod ableton;
 mod dashboard;
 mod display;
 mod input;
@@ -38,6 +39,8 @@ enum Command {
     Monitor(monitor::Args),
     /// Map MK3 controls to a MIDI output using a profile.
     Midi(midi::Args),
+    /// Control and inspect the Ableton Remote Script over OSC/UDP.
+    Ableton(ableton::Args),
     /// Watch for device connect/disconnect and read input.
     Watch(watch::Args),
 }
@@ -51,6 +54,7 @@ fn main() -> anyhow::Result<()> {
         Command::Display(args) => display::run(args),
         Command::Monitor(args) => monitor::run(args),
         Command::Midi(args) => midi::run(args),
+        Command::Ableton(args) => ableton::run(args),
         Command::Watch(args) => watch::run(args),
     }
 }

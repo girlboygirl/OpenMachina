@@ -1,0 +1,314 @@
+"""OpenMachina Ableton Remote Script.
+
+Receives OSC/UDP commands on 127.0.0.1:57131 and sends JSON state back to
+127.0.0.1:57132. The script is deliberately dependency-free; Ableton's embedded
+Python only needs the standard library.
+
+Control messages:
+    /live/transport/play
+    /live/transport/stop
+    /live/transport/record [0|1]
+    /live/tempo <bpm>
+    /live/track/select <index>
+    /live/track/volume <0..1>
+    /live/track/pan <-1..1>
+    /live/track/mute <0|1>
+    /live/track/solo <0|1>
+    /live/track/send <index> <0..1>
+    /live/device/param <device_index> <param_index> <0..1>
+    /live/clip/launch <track_index> <slot_index>
+    /live/scene/launch <scene_index>
+    /live/refresh
+"""
+
+from __future__ import annotations
+
+import json
+import queue
+import socket
+import threading
+import time
+
+from _Framework.ControlSurface import ControlSurface
+
+CONTROL_PORT = 57131
+FEEDBACK_PORT = 57132
+STATE_INTERVAL = 0.25
+
+
+def _osc_string(value):
+    data = value.encode("utf-8") + b"\0"
+    return data + b"\0" * ((4 - len(data) % 4) % 4)
+
+
+def _osc_message(address, values):
+    tags = ","
+    payload = bytearray()
+    for value in values:
+        if isinstance(value, bool):
+            value = int(value)
+        if isinstance(value, float):
+            tags += "f"
+            payload.extend(struct_pack_float(value))
+        elif isinstance(value, int):
+            tags += "i"
+            payload.extend(int(value).to_bytes(4, "big", signed=True))
+        else:
+            tags += "s"
+            payload.extend(_osc_string(str(value)))
+    return _osc_string(address) + _osc_string(tags) + bytes(payload)
+
+
+def struct_pack_float(value):
+    import struct
+
+    return struct.pack(">f", float(value))
+
+
+def _read_string(data, offset):
+    end = data.find(b"\0", offset)
+    if end < 0:
+        return None, offset
+    value = data[offset:end].decode("utf-8", "replace")
+    end += 1
+    end += (4 - end % 4) % 4
+    return value, end
+
+
+def _parse_osc(data):
+    address, offset = _read_string(data, 0)
+    if not address or not address.startswith("/"):
+        return None
+    tags, offset = _read_string(data, offset)
+    if not tags or not tags.startswith(","):
+        return address, []
+    values = []
+    for tag in tags[1:]:
+        if tag == "f":
+            if offset + 4 > len(data):
+                break
+            import struct
+
+            values.append(struct.unpack(">f", data[offset : offset + 4])[0])
+            offset += 4
+        elif tag == "i":
+            if offset + 4 > len(data):
+                break
+            values.append(int.from_bytes(data[offset : offset + 4], "big", signed=True))
+            offset += 4
+        elif tag == "s":
+            value, offset = _read_string(data, offset)
+            values.append(value or "")
+        else:
+            break
+    return address, values
+
+
+class OpenMachina(ControlSurface):
+    def __init__(self, c_instance):
+        super().__init__(c_instance)
+        self._song = self.song()
+        self._running = True
+        self._commands = queue.Queue()
+
+        self._control_socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self._control_socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self._control_socket.bind(("127.0.0.1", CONTROL_PORT))
+        self._control_socket.settimeout(0.5)
+
+        self._feedback_socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+
+        self._listener = threading.Thread(
+            target=self._listen, name="OpenMachinaRemote", daemon=True
+        )
+        self._listener.start()
+
+        self._last_state = 0.0
+        self.schedule_message(1, self._poll)
+        self.log_message("OpenMachina remote script started")
+
+    def disconnect(self):
+        self._running = False
+        try:
+            self._control_socket.close()
+        except OSError:
+            pass
+        try:
+            self._feedback_socket.close()
+        except OSError:
+            pass
+        if self._listener.is_alive():
+            self._listener.join(timeout=1.0)
+        super().disconnect()
+
+    def _listen(self):
+        while self._running:
+            try:
+                data, _ = self._control_socket.recvfrom(65535)
+            except socket.timeout:
+                continue
+            except OSError:
+                break
+            parsed = _parse_osc(data)
+            if parsed is not None:
+                self._commands.put(parsed)
+
+    def _poll(self):
+        if not self._running:
+            return
+        for _ in range(100):
+            try:
+                address, values = self._commands.get_nowait()
+            except queue.Empty:
+                break
+            try:
+                self._handle(address, values)
+            except Exception as error:
+                self.log_message("OpenMachina command error: %s" % error)
+
+        now = time.monotonic()
+        if now - self._last_state >= STATE_INTERVAL:
+            self._last_state = now
+            try:
+                self._send_state()
+            except Exception as error:
+                self.log_message("OpenMachina state error: %s" % error)
+
+        if self._running:
+            self.schedule_message(1, self._poll)
+
+    def _tracks(self):
+        return list(self._song.tracks)
+
+    def _selected_track_index(self):
+        selected = self._song.view.selected_track
+        for index, track in enumerate(self._tracks()):
+            if track == selected:
+                return index
+        return -1
+
+    def _handle(self, address, values):
+        tracks = self._tracks()
+        selected_index = self._selected_track_index()
+        selected = tracks[selected_index] if selected_index >= 0 else None
+
+        if address == "/live/transport/play":
+            self._song.start_playing()
+        elif address == "/live/transport/stop":
+            self._song.stop_playing()
+        elif address == "/live/transport/record":
+            if values:
+                self._song.record_mode = bool(int(values[0]))
+            else:
+                self._song.record_mode = not bool(self._song.record_mode)
+        elif address == "/live/tempo":
+            if values:
+                self._song.tempo = max(20.0, min(999.0, float(values[0])))
+        elif address == "/live/track/select":
+            if values:
+                index = max(0, min(len(tracks) - 1, int(values[0])))
+                if tracks:
+                    self._song.view.selected_track = tracks[index]
+        elif address == "/live/track/volume" and selected is not None and values:
+            selected.mixer_device.volume.value = max(0.0, min(1.0, float(values[0])))
+        elif address == "/live/track/pan" and selected is not None and values:
+            selected.mixer_device.pan.value = max(-1.0, min(1.0, float(values[0])))
+        elif address == "/live/track/mute" and selected is not None and values:
+            selected.mute = bool(int(values[0]))
+        elif address == "/live/track/solo" and selected is not None and values:
+            selected.solo = bool(int(values[0]))
+        elif address == "/live/track/send" and selected is not None and len(values) >= 2:
+            sends = list(selected.mixer_device.sends)
+            index = int(values[0])
+            if 0 <= index < len(sends):
+                sends[index].value = max(0.0, min(1.0, float(values[1])))
+        elif address == "/live/device/param" and selected is not None:
+            if len(values) >= 3:
+                self._set_device_parameter(selected, int(values[0]), int(values[1]), float(values[2]))
+        elif address == "/live/clip/launch" and len(values) >= 2:
+            track_index = int(values[0])
+            slot_index = int(values[1])
+            if 0 <= track_index < len(tracks):
+                slots = list(tracks[track_index].clip_slots)
+                if 0 <= slot_index < len(slots) and slots[slot_index].has_clip:
+                    slots[slot_index].fire()
+        elif address == "/live/scene/launch" and values:
+            scenes = list(self._song.scenes)
+            index = int(values[0])
+            if 0 <= index < len(scenes):
+                scenes[index].fire()
+        elif address == "/live/refresh":
+            self._send_state()
+
+    def _set_device_parameter(self, track, device_index, parameter_index, normalized):
+        devices = list(track.devices)
+        if not (0 <= device_index < len(devices)):
+            return
+        parameters = list(devices[device_index].parameters)
+        if not (0 <= parameter_index < len(parameters)):
+            return
+        parameter = parameters[parameter_index]
+        low = float(parameter.min)
+        high = float(parameter.max)
+        value = low + max(0.0, min(1.0, normalized)) * (high - low)
+        parameter.value = value
+
+    def _send_state(self):
+        tracks = self._tracks()
+        selected_index = self._selected_track_index()
+        state = {
+            "tempo": float(self._song.tempo),
+            "playing": bool(self._song.is_playing),
+            "recording": bool(self._song.record_mode),
+            "metronome": bool(self._song.metronome),
+            "current_time": float(self._song.current_song_time),
+            "selected_track": selected_index,
+            "tracks": [self._track_state(track) for track in tracks[:32]],
+            "devices": [],
+        }
+        if 0 <= selected_index < len(tracks):
+            state["devices"] = [
+                self._device_state(device)
+                for device in list(tracks[selected_index].devices)[:16]
+            ]
+        data = _osc_message("/live/state", [json.dumps(state, ensure_ascii=False)])
+        self._feedback_socket.sendto(data, ("127.0.0.1", FEEDBACK_PORT))
+
+    def _track_state(self, track):
+        mixer = track.mixer_device
+        sends = []
+        for send in list(mixer.sends)[:8]:
+            sends.append(float(send.value))
+        clips = []
+        for slot in list(track.clip_slots)[:16]:
+            clip = slot.clip
+            clips.append(
+                {
+                    "has_clip": bool(slot.has_clip),
+                    "is_playing": bool(clip is not None and clip.is_playing),
+                    "is_recording": bool(clip is not None and clip.is_recording),
+                    "is_triggered": bool(clip is not None and clip.is_triggered),
+                }
+            )
+        return {
+            "name": str(track.name),
+            "volume": float(mixer.volume.value),
+            "pan": float(mixer.pan.value),
+            "mute": bool(track.mute),
+            "solo": bool(track.solo),
+            "sends": sends,
+            "clips": clips,
+        }
+
+    def _device_state(self, device):
+        parameters = []
+        for parameter in list(device.parameters)[:16]:
+            parameters.append(
+                {
+                    "name": str(parameter.name),
+                    "value": float(parameter.value),
+                    "min": float(parameter.min),
+                    "max": float(parameter.max),
+                }
+            )
+        return {"name": str(device.name), "parameters": parameters}

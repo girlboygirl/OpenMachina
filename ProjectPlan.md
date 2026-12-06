@@ -317,6 +317,12 @@ Status as of 2026-12-06.
   analog knobs and touch strips.
 - Encoder inputs are stepless; relative MIDI output uses a 32-count-per-step
   sensitivity with remainder accumulation.
+- The Ableton Remote Script (`app/ableton-remote/OpenMachina`) and the
+  `mk3-ableton` OSC client implement transport, track selection, mixer
+  volume/pan/mute/solo/sends, device parameters, clip/scene launching and JSON
+  state feedback.
+- The Remote Script has been installed in the User Library, but has not yet
+  been activated in Live's Control Surface preferences.
 
 ### Corrected assumptions
 
@@ -338,10 +344,12 @@ Status as of 2026-12-06.
 1. Spectrum feed from the master tap and the remaining DSP metrics (true peak,
    LUFS, stereo correlation).
 2. Verify display hotplug recovery with the monitor reconnection loop.
-3. Ableton Remote Script over OSC/UDP.
-4. Virtual MIDI routing helper (or document loopMIDI) for the standalone MIDI
+3. Activate and verify the Ableton Remote Script in Live.
+4. Wire MK3 transport, track, encoder, pad and display controls to the Ableton
+   OSC client.
+5. Virtual MIDI routing helper (or document loopMIDI) for the standalone MIDI
    bridge.
-5. Tauri/React configuration application.
+6. Tauri/React configuration application.
 
 ### Working artifact layout
 
@@ -351,7 +359,9 @@ crates/mk3-hardware/       HID event stream and WinUSB display transport
 crates/mk3-display/        framebuffer, drawing and dirty rectangles
 crates/mk3-config/         JSON profiles and validation
 crates/mk3-midi/           MIDI mapping engine
-tools/mk3-lab/             inspect/input/leds/display/monitor/midi/watch CLI
+crates/mk3-ableton/        OSC client and Ableton state types
+app/ableton-remote/        Ableton Remote Script
+tools/mk3-lab/             inspect/input/leds/display/monitor/midi/ableton/watch CLI
 tools/m4l-tap/             generated Max for Live master tap and builder
 tools/audio-probe/         WASAPI and OSC feasibility probes
 profiles/                  editable MIDI profiles

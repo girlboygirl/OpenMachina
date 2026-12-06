@@ -10,4 +10,6 @@ drivers/mk3-winusb/*.pfx
 drivers/mk3-winusb/*.cer
 drivers/mk3-winusb/*.cat
 *.log
+__pycache__/
+*.pyc
 

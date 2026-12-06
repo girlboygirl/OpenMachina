@@ -11,6 +11,7 @@ anyhow = { workspace = true }
 clap = { workspace = true }
 hidapi = { workspace = true }
 midir = { workspace = true }
+mk3-ableton = { path = "../../crates/mk3-ableton" }
 mk3-config = { path = "../../crates/mk3-config" }
 mk3-display = { path = "../../crates/mk3-display" }
 mk3-hardware = { path = "../../crates/mk3-hardware" }

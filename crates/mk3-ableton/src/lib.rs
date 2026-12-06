@@ -1,0 +1,285 @@
+//! OSC/UDP client for the OpenMachina Ableton Remote Script.
+
+pub mod osc;
+
+use std::net::UdpSocket;
+use std::time::Duration;
+
+use anyhow::{Context, Result, bail};
+use serde::Deserialize;
+
+pub use osc::{OscArg, OscMessage, OscValue};
+
+pub const DEFAULT_CONTROL_PORT: u16 = 57131;
+pub const DEFAULT_FEEDBACK_PORT: u16 = 57132;
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct AbletonState {
+    #[serde(default)]
+    pub tempo: f64,
+    #[serde(default)]
+    pub playing: bool,
+    #[serde(default)]
+    pub recording: bool,
+    #[serde(default)]
+    pub metronome: bool,
+    #[serde(default)]
+    pub current_time: f64,
+    #[serde(default)]
+    pub selected_track: i32,
+    #[serde(default)]
+    pub tracks: Vec<TrackState>,
+    #[serde(default)]
+    pub devices: Vec<DeviceState>,
+}
+
+impl AbletonState {
+    pub fn selected_track(&self) -> Option<&TrackState> {
+        let index = usize::try_from(self.selected_track).ok()?;
+        self.tracks.get(index)
+    }
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct TrackState {
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub volume: f64,
+    #[serde(default)]
+    pub pan: f64,
+    #[serde(default)]
+    pub mute: bool,
+    #[serde(default)]
+    pub solo: bool,
+    #[serde(default)]
+    pub sends: Vec<f64>,
+    #[serde(default)]
+    pub clips: Vec<ClipState>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct ClipState {
+    #[serde(default)]
+    pub has_clip: bool,
+    #[serde(default)]
+    pub is_playing: bool,
+    #[serde(default)]
+    pub is_recording: bool,
+    #[serde(default)]
+    pub is_triggered: bool,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct DeviceState {
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub parameters: Vec<ParameterState>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct ParameterState {
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub value: f64,
+    #[serde(default)]
+    pub min: f64,
+    #[serde(default)]
+    pub max: f64,
+}
+
+pub struct AbletonClient {
+    control: UdpSocket,
+    feedback: UdpSocket,
+}
+
+impl AbletonClient {
+    pub fn new(control_port: u16, feedback_port: u16) -> Result<Self> {
+        let control =
+            UdpSocket::bind(("127.0.0.1", 0)).context("failed to bind Ableton control socket")?;
+        control
+            .connect(("127.0.0.1", control_port))
+            .with_context(|| format!("failed to connect to Ableton control port {control_port}"))?;
+
+        let feedback = UdpSocket::bind(("127.0.0.1", feedback_port))
+            .with_context(|| format!("failed to bind Ableton feedback port {feedback_port}"))?;
+        feedback
+            .set_nonblocking(false)
+            .context("failed to configure feedback socket")?;
+
+        Ok(Self { control, feedback })
+    }
+
+    pub fn send(&self, address: &str, args: &[OscArg]) -> Result<()> {
+        let packet = osc::encode(address, args);
+        self.control
+            .send(&packet)
+            .with_context(|| format!("failed to send {address}"))?;
+        Ok(())
+    }
+
+    pub fn play(&self) -> Result<()> {
+        self.send("/live/transport/play", &[])
+    }
+
+    pub fn stop(&self) -> Result<()> {
+        self.send("/live/transport/stop", &[])
+    }
+
+    pub fn record(&self, enabled: Option<bool>) -> Result<()> {
+        match enabled {
+            Some(enabled) => {
+                self.send("/live/transport/record", &[OscArg::Int(i32::from(enabled))])
+            }
+            None => self.send("/live/transport/record", &[]),
+        }
+    }
+
+    pub fn set_tempo(&self, bpm: f64) -> Result<()> {
+        self.send("/live/tempo", &[OscArg::Float(bpm as f32)])
+    }
+
+    pub fn select_track(&self, index: usize) -> Result<()> {
+        self.send("/live/track/select", &[OscArg::Int(index as i32)])
+    }
+
+    pub fn set_volume(&self, value: f64) -> Result<()> {
+        self.send(
+            "/live/track/volume",
+            &[OscArg::Float(value.clamp(0.0, 1.0) as f32)],
+        )
+    }
+
+    pub fn set_pan(&self, value: f64) -> Result<()> {
+        self.send(
+            "/live/track/pan",
+            &[OscArg::Float(value.clamp(-1.0, 1.0) as f32)],
+        )
+    }
+
+    pub fn set_mute(&self, muted: bool) -> Result<()> {
+        self.send("/live/track/mute", &[OscArg::Int(i32::from(muted))])
+    }
+
+    pub fn set_solo(&self, solo: bool) -> Result<()> {
+        self.send("/live/track/solo", &[OscArg::Int(i32::from(solo))])
+    }
+
+    pub fn set_send(&self, index: usize, value: f64) -> Result<()> {
+        self.send(
+            "/live/track/send",
+            &[
+                OscArg::Int(index as i32),
+                OscArg::Float(value.clamp(0.0, 1.0) as f32),
+            ],
+        )
+    }
+
+    pub fn set_device_parameter(&self, device: usize, parameter: usize, value: f64) -> Result<()> {
+        self.send(
+            "/live/device/param",
+            &[
+                OscArg::Int(device as i32),
+                OscArg::Int(parameter as i32),
+                OscArg::Float(value.clamp(0.0, 1.0) as f32),
+            ],
+        )
+    }
+
+    pub fn launch_clip(&self, track: usize, slot: usize) -> Result<()> {
+        self.send(
+            "/live/clip/launch",
+            &[OscArg::Int(track as i32), OscArg::Int(slot as i32)],
+        )
+    }
+
+    pub fn launch_scene(&self, scene: usize) -> Result<()> {
+        self.send("/live/scene/launch", &[OscArg::Int(scene as i32)])
+    }
+
+    pub fn refresh(&self) -> Result<()> {
+        self.send("/live/refresh", &[])
+    }
+
+    /// Wait for the next `/live/state` message and decode its JSON payload.
+    pub fn recv_state(&self, timeout: Duration) -> Result<Option<AbletonState>> {
+        self.feedback
+            .set_read_timeout(Some(timeout))
+            .context("failed to set feedback timeout")?;
+        let mut buffer = vec![0u8; 1024 * 1024];
+        match self.feedback.recv_from(&mut buffer) {
+            Ok((length, _)) => parse_state_packet(&buffer[..length]),
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                ) =>
+            {
+                Ok(None)
+            }
+            Err(error) => Err(error).context("failed to receive Ableton state"),
+        }
+    }
+
+    /// Non-blocking state poll.
+    pub fn try_recv_state(&self) -> Result<Option<AbletonState>> {
+        self.feedback
+            .set_nonblocking(true)
+            .context("failed to set feedback socket non-blocking")?;
+        let mut buffer = vec![0u8; 1024 * 1024];
+        match self.feedback.recv_from(&mut buffer) {
+            Ok((length, _)) => parse_state_packet(&buffer[..length]),
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => Ok(None),
+            Err(error) => Err(error).context("failed to poll Ableton state"),
+        }
+    }
+}
+
+fn parse_state_packet(packet: &[u8]) -> Result<Option<AbletonState>> {
+    let Some(message) = osc::parse(packet) else {
+        return Ok(None);
+    };
+    if message.address != "/live/state" {
+        return Ok(None);
+    }
+    let Some(json) = message.first_string() else {
+        bail!("Ableton state message did not contain a JSON string");
+    };
+    let state = serde_json::from_str(json).context("failed to parse Ableton state JSON")?;
+    Ok(Some(state))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_state_json() {
+        let json = r#"{
+            "tempo": 120.0,
+            "playing": true,
+            "recording": false,
+            "metronome": false,
+            "current_time": 12.5,
+            "selected_track": 1,
+            "tracks": [
+                {"name": "One", "volume": 0.5, "pan": -0.2, "mute": false, "solo": false, "sends": [0.1], "clips": []},
+                {"name": "Two", "volume": 0.8, "pan": 0.1, "mute": true, "solo": false, "sends": [], "clips": [{"has_clip": true, "is_playing": false, "is_recording": false, "is_triggered": false}]}
+            ],
+            "devices": [{"name": "Operator", "parameters": [{"name": "Volume", "value": 0.7, "min": 0.0, "max": 1.0}]}]
+        }"#;
+        let state: AbletonState = serde_json::from_str(json).unwrap();
+        assert_eq!(state.selected_track().unwrap().name, "Two");
+        assert_eq!(state.devices[0].parameters[0].name, "Volume");
+    }
+
+    #[test]
+    fn state_packet_round_trip() {
+        let json = r#"{"tempo": 100.0, "tracks": [], "devices": []}"#;
+        let packet = osc::encode("/live/state", &[OscArg::Str(json.to_string())]);
+        let state = parse_state_packet(&packet).unwrap().unwrap();
+        assert_eq!(state.tempo, 100.0);
+    }
+}

@@ -335,6 +335,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "mk3-ableton"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "mk3-config"
 version = "0.1.0"
 dependencies = [
@@ -370,6 +379,7 @@ dependencies = [
  "clap",
  "hidapi",
  "midir",
+ "mk3-ableton",
  "mk3-config",
  "mk3-display",
  "mk3-hardware",
