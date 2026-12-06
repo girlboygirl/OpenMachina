@@ -27,6 +27,11 @@ def main() -> int:
     parser.add_argument("--step", type=float, default=0.007)
     parser.add_argument("--count", type=int, default=40)
     parser.add_argument("--delay-ms", type=float, default=50.0)
+    parser.add_argument(
+        "--relative",
+        action="store_true",
+        help="send /live/track/volume/relative instead of absolute targets",
+    )
     args = parser.parse_args()
 
     states: queue.Queue = queue.Queue()
@@ -68,7 +73,10 @@ def main() -> int:
     print("step target actual")
     for index in range(args.count):
         target = min(1.0, target + args.step)
-        client.send_message("/live/track/volume", [float(target)])
+        if args.relative:
+            client.send_message("/live/track/volume/relative", [float(args.step)])
+        else:
+            client.send_message("/live/track/volume", [float(target)])
         time.sleep(args.delay_ms / 1000.0)
         if index % 5 == 4:
             while True:

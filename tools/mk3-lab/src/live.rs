@@ -43,7 +43,7 @@ pub struct Args {
     #[arg(long)]
     pub no_display: bool,
     /// Display refresh rate.
-    #[arg(long, default_value_t = 8)]
+    #[arg(long, default_value_t = 15)]
     pub fps: u32,
     /// Stop after this many seconds (default: run until Ctrl+C).
     #[arg(long)]
@@ -285,52 +285,52 @@ fn handle_input(
             let Some(track_index) = usize::try_from(state.selected_track).ok() else {
                 return Ok(());
             };
-            let Some(track) = state.tracks.get(track_index).cloned() else {
+            if state.tracks.get(track_index).is_none() {
                 return Ok(());
-            };
+            }
             match name.as_str() {
                 "k1" => {
-                    let value = (track.volume + f64::from(delta) * VOLUME_STEP).clamp(0.0, 1.0);
-                    client.set_volume(value)?;
+                    let delta = f64::from(delta) * VOLUME_STEP;
+                    client.adjust_volume(delta)?;
                     if let Some(track) = state.tracks.get_mut(track_index) {
-                        track.volume = value;
+                        track.volume = (track.volume + delta).clamp(0.0, 1.0);
                     }
                 }
                 "k2" => {
-                    let value = (track.pan + f64::from(delta) * PAN_STEP).clamp(-1.0, 1.0);
-                    client.set_pan(value)?;
+                    let delta = f64::from(delta) * PAN_STEP;
+                    client.adjust_pan(delta)?;
                     if let Some(track) = state.tracks.get_mut(track_index) {
-                        track.pan = value;
+                        track.pan = (track.pan + delta).clamp(-1.0, 1.0);
                     }
                 }
                 "k3" | "k4" => {
                     let send_index = if name == "k3" { 0 } else { 1 };
-                    let old = track.sends.get(send_index).copied().unwrap_or(0.0);
-                    let value = (old + f64::from(delta) * SEND_STEP).clamp(0.0, 1.0);
-                    client.set_send(send_index, value)?;
+                    let delta = f64::from(delta) * SEND_STEP;
+                    client.adjust_send(send_index, delta)?;
                     if let Some(track) = state.tracks.get_mut(track_index)
                         && let Some(send) = track.sends.get_mut(send_index)
                     {
-                        *send = value;
+                        *send = (*send + delta).clamp(0.0, 1.0);
                     }
                 }
                 "k5" | "k6" | "k7" | "k8" => {
-                    let parameter = name[1..].parse::<usize>().unwrap_or(1) - 5;
+                    let parameter_index = parameter_index(&name);
                     let device = state.devices.get_mut(*selected_device);
                     let Some(device) = device else {
                         return Ok(());
                     };
-                    let Some(parameter) = device.parameters.get_mut(parameter) else {
+                    let Some(parameter) = device.parameters.get_mut(parameter_index) else {
                         return Ok(());
                     };
+                    let delta = f64::from(delta) * PARAMETER_STEP;
+                    client.adjust_device_parameter(*selected_device, parameter_index, delta)?;
                     let range = parameter.max - parameter.min;
                     let normalized = if range.abs() > f64::EPSILON {
                         (parameter.value - parameter.min) / range
                     } else {
                         0.0
                     };
-                    let next = (normalized + f64::from(delta) * PARAMETER_STEP).clamp(0.0, 1.0);
-                    client.set_device_parameter(*selected_device, parameter_index(&name), next)?;
+                    let next = (normalized + delta).clamp(0.0, 1.0);
                     parameter.value = parameter.min + next * range;
                 }
                 _ => {}

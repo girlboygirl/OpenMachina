@@ -152,11 +152,22 @@ impl AbletonClient {
         )
     }
 
+    pub fn adjust_volume(&self, delta: f64) -> Result<()> {
+        self.send(
+            "/live/track/volume/relative",
+            &[OscArg::Float(delta as f32)],
+        )
+    }
+
     pub fn set_pan(&self, value: f64) -> Result<()> {
         self.send(
             "/live/track/pan",
             &[OscArg::Float(value.clamp(-1.0, 1.0) as f32)],
         )
+    }
+
+    pub fn adjust_pan(&self, delta: f64) -> Result<()> {
+        self.send("/live/track/pan/relative", &[OscArg::Float(delta as f32)])
     }
 
     pub fn set_mute(&self, muted: bool) -> Result<()> {
@@ -177,6 +188,13 @@ impl AbletonClient {
         )
     }
 
+    pub fn adjust_send(&self, index: usize, delta: f64) -> Result<()> {
+        self.send(
+            "/live/track/send/relative",
+            &[OscArg::Int(index as i32), OscArg::Float(delta as f32)],
+        )
+    }
+
     pub fn set_device_parameter(&self, device: usize, parameter: usize, value: f64) -> Result<()> {
         self.send(
             "/live/device/param",
@@ -184,6 +202,22 @@ impl AbletonClient {
                 OscArg::Int(device as i32),
                 OscArg::Int(parameter as i32),
                 OscArg::Float(value.clamp(0.0, 1.0) as f32),
+            ],
+        )
+    }
+
+    pub fn adjust_device_parameter(
+        &self,
+        device: usize,
+        parameter: usize,
+        delta: f64,
+    ) -> Result<()> {
+        self.send(
+            "/live/device/param/relative",
+            &[
+                OscArg::Int(device as i32),
+                OscArg::Int(parameter as i32),
+                OscArg::Float(delta as f32),
             ],
         )
     }

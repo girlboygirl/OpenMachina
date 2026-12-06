@@ -11,11 +11,15 @@ Control messages:
     /live/tempo <bpm>
     /live/track/select <index>
     /live/track/volume <0..1>
+    /live/track/volume/relative <delta>
     /live/track/pan <-1..1>
+    /live/track/pan/relative <delta>
     /live/track/mute <0|1>
     /live/track/solo <0|1>
     /live/track/send <index> <0..1>
+    /live/track/send/relative <index> <delta>
     /live/device/param <device_index> <param_index> <0..1>
+    /live/device/param/relative <device_index> <param_index> <delta>
     /live/clip/launch <track_index> <slot_index>
     /live/scene/launch <scene_index>
     /live/refresh
@@ -211,8 +215,14 @@ class OpenMachina(ControlSurface):
                     self._song.view.selected_track = tracks[index]
         elif address == "/live/track/volume" and selected is not None and values:
             selected.mixer_device.volume.value = max(0.0, min(1.0, float(values[0])))
+        elif address == "/live/track/volume/relative" and selected is not None and values:
+            parameter = selected.mixer_device.volume
+            parameter.value = max(0.0, min(1.0, float(parameter.value) + float(values[0])))
         elif address == "/live/track/pan" and selected is not None and values:
             selected.mixer_device.panning.value = max(-1.0, min(1.0, float(values[0])))
+        elif address == "/live/track/pan/relative" and selected is not None and values:
+            parameter = selected.mixer_device.panning
+            parameter.value = max(-1.0, min(1.0, float(parameter.value) + float(values[0])))
         elif address == "/live/track/mute" and selected is not None and values:
             selected.mute = bool(int(values[0]))
         elif address == "/live/track/solo" and selected is not None and values:
@@ -222,9 +232,20 @@ class OpenMachina(ControlSurface):
             index = int(values[0])
             if 0 <= index < len(sends):
                 sends[index].value = max(0.0, min(1.0, float(values[1])))
+        elif address == "/live/track/send/relative" and selected is not None and len(values) >= 2:
+            sends = list(selected.mixer_device.sends)
+            index = int(values[0])
+            if 0 <= index < len(sends):
+                parameter = sends[index]
+                parameter.value = max(0.0, min(1.0, float(parameter.value) + float(values[1])))
         elif address == "/live/device/param" and selected is not None:
             if len(values) >= 3:
                 self._set_device_parameter(selected, int(values[0]), int(values[1]), float(values[2]))
+        elif address == "/live/device/param/relative" and selected is not None:
+            if len(values) >= 3:
+                self._adjust_device_parameter(
+                    selected, int(values[0]), int(values[1]), float(values[2])
+                )
         elif address == "/live/clip/launch" and len(values) >= 2:
             track_index = int(values[0])
             slot_index = int(values[1])
@@ -252,6 +273,19 @@ class OpenMachina(ControlSurface):
         high = float(parameter.max)
         value = low + max(0.0, min(1.0, normalized)) * (high - low)
         parameter.value = value
+
+    def _adjust_device_parameter(self, track, device_index, parameter_index, delta):
+        devices = list(track.devices)
+        if not (0 <= device_index < len(devices)):
+            return
+        parameters = list(devices[device_index].parameters)
+        if not (0 <= parameter_index < len(parameters)):
+            return
+        parameter = parameters[parameter_index]
+        low = float(parameter.min)
+        high = float(parameter.max)
+        value = float(parameter.value) + float(delta) * (high - low)
+        parameter.value = max(low, min(high, value))
 
     def _send_state(self):
         tracks = self._tracks()
