@@ -1,0 +1,436 @@
+//! MK3 control surface for Ableton Live.
+//!
+//! The default mapping is intentionally small and direct:
+//! - Play / Stop / Record: transport.
+//! - Group buttons 1..8: select track.
+//! - Left / Right arrows: previous / next track.
+//! - Pads 1..16: launch the matching clip in the selected track.
+//! - k1 / k2: selected-track volume / pan.
+//! - k3 / k4: sends 1 / 2.
+//! - k5..k8: parameters 1..4 of the selected device.
+//! - master wheel: previous / next track.
+//! - d1 / d2: previous / next device.
+
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+use std::time::{Duration, Instant};
+
+use anyhow::{Context, Result};
+use clap::Args as ClapArgs;
+use mk3_ableton::{AbletonClient, AbletonState, DEFAULT_CONTROL_PORT, DEFAULT_FEEDBACK_PORT};
+use mk3_display::Canvas;
+use mk3_hardware::{DeviceEvent, Mk3Display, Mk3Hid};
+use mk3_midi::{ControlTracker, InputEvent};
+use mk3_protocol::{DISPLAY_WIDTH, DisplayFormat, DisplayId};
+
+use crate::dashboard::{BG, BORDER, CYAN, DIM, GRAY, GREEN, PANEL, RED, WHITE, YELLOW};
+
+const VOLUME_STEP: f64 = 0.001;
+const PAN_STEP: f64 = 0.002;
+const SEND_STEP: f64 = 0.001;
+const PARAMETER_STEP: f64 = 0.002;
+
+#[derive(Debug, ClapArgs)]
+pub struct Args {
+    #[arg(long, default_value_t = DEFAULT_CONTROL_PORT)]
+    pub control_port: u16,
+    #[arg(long, default_value_t = DEFAULT_FEEDBACK_PORT)]
+    pub feedback_port: u16,
+    /// Do not open the MK3 display interface.
+    #[arg(long)]
+    pub no_display: bool,
+    /// Display refresh rate.
+    #[arg(long, default_value_t = 8)]
+    pub fps: u32,
+    /// Stop after this many seconds (default: run until Ctrl+C).
+    #[arg(long)]
+    pub seconds: Option<u64>,
+}
+
+pub fn run(args: Args) -> Result<()> {
+    let client = AbletonClient::new(args.control_port, args.feedback_port)
+        .context("failed to create Ableton client")?;
+    let hid = Mk3Hid::open()?;
+    println!("MK3 connected: {}", hid.summary.path);
+    let stop = Arc::new(AtomicBool::new(false));
+    let reader = hid.spawn_reader(mk3_protocol::ControllerConfig::load_embedded()?, stop)?;
+
+    let mut display = if args.no_display {
+        None
+    } else {
+        match Mk3Display::open() {
+            Ok(display) => Some(display),
+            Err(error) => {
+                eprintln!("Display unavailable: {error:#}");
+                None
+            }
+        }
+    };
+    let mut left = Canvas::mk3();
+    let mut right = Canvas::mk3();
+
+    println!("Waiting for Ableton state; keep OpenMachina selected as the Control Surface.");
+    let mut state = AbletonState::default();
+    let mut have_state = false;
+    let mut selected_device = 0usize;
+    let mut tracker = ControlTracker::new();
+    let mut last_render = Instant::now() - Duration::from_secs(1);
+    let render_period = Duration::from_secs_f32(1.0 / args.fps.max(1) as f32);
+    let started = Instant::now();
+    let mut last_state_print = Instant::now();
+
+    loop {
+        if let Some(seconds) = args.seconds {
+            if started.elapsed() >= Duration::from_secs(seconds) {
+                break;
+            }
+        }
+
+        if let Ok(Some(next)) = client.try_recv_state() {
+            state = next;
+            if !have_state {
+                have_state = true;
+                println!("Ableton state connected.");
+            }
+        }
+
+        while let Ok(event) = reader.events.try_recv() {
+            match event {
+                DeviceEvent::Connected => {}
+                DeviceEvent::Controls(frame) => {
+                    for input in tracker.update_controls(&frame) {
+                        handle_input(&client, &mut state, &mut selected_device, input)?;
+                    }
+                }
+                DeviceEvent::Pads(report) => {
+                    for input in tracker.update_pads(&report) {
+                        handle_input(&client, &mut state, &mut selected_device, input)?;
+                    }
+                }
+                DeviceEvent::Disconnected(error) => {
+                    eprintln!("MK3 disconnected: {error}");
+                }
+                DeviceEvent::Error(error) => {
+                    eprintln!("MK3 input error: {error}");
+                }
+            }
+        }
+
+        if last_render.elapsed() >= render_period {
+            last_render = Instant::now();
+            draw_state(&mut left, &mut right, &state, selected_device, have_state);
+            if let Some(active) = display.as_ref() {
+                let result = send_updates(active, DisplayId::Left, &mut left)
+                    .and_then(|_| send_updates(active, DisplayId::Right, &mut right));
+                if let Err(error) = result {
+                    eprintln!("Display lost: {error:#}");
+                    display = None;
+                }
+            }
+        }
+
+        if last_state_print.elapsed() >= Duration::from_secs(2) {
+            last_state_print = Instant::now();
+            if have_state {
+                let name = state
+                    .selected_track()
+                    .map(|track| track.name.as_str())
+                    .unwrap_or("<none>");
+                println!(
+                    "track={} ({}) playing={} recording={} volume={:.2} pan={:+.2}",
+                    state.selected_track,
+                    name,
+                    state.playing,
+                    state.recording,
+                    state
+                        .selected_track()
+                        .map(|track| track.volume)
+                        .unwrap_or(0.0),
+                    state.selected_track().map(|track| track.pan).unwrap_or(0.0),
+                );
+            }
+        }
+
+        std::thread::sleep(Duration::from_millis(5));
+    }
+
+    println!("Live control surface stopped.");
+    Ok(())
+}
+
+fn handle_input(
+    client: &AbletonClient,
+    state: &mut AbletonState,
+    selected_device: &mut usize,
+    input: InputEvent,
+) -> Result<()> {
+    match input {
+        InputEvent::Button { name, pressed } if pressed => {
+            if matches!(
+                name.as_str(),
+                "play" | "stop" | "recCountIn" | "arrowLeft" | "arrowRight" | "d1" | "d2" | "scene"
+            ) || name.starts_with('g')
+            {
+                println!("[LIVE] button {name}");
+            }
+            if name == "play" {
+                client.play()?;
+            } else if name == "stop" {
+                client.stop()?;
+            } else if name == "recCountIn" {
+                client.record(None)?;
+            } else if let Some(index) = name
+                .strip_prefix('g')
+                .and_then(|value| value.parse::<usize>().ok())
+            {
+                client.select_track(index.saturating_sub(1))?;
+            } else if name == "arrowLeft" {
+                let index = (state.selected_track - 1).max(0);
+                client.select_track(index as usize)?;
+            } else if name == "arrowRight" {
+                let count = state.tracks.len().max(1);
+                let index = (state.selected_track + 1).min(count as i32 - 1);
+                client.select_track(index as usize)?;
+            } else if name == "d1" {
+                *selected_device = selected_device.saturating_sub(1);
+            } else if name == "d2" {
+                *selected_device = selected_device.saturating_add(1);
+            } else if name == "scene" {
+                client.launch_scene(0)?;
+            }
+        }
+        InputEvent::Pad { pad, pressed, .. } if pressed => {
+            println!("[LIVE] pad {}", pad + 1);
+            client.launch_clip(state.selected_track.max(0) as usize, pad as usize)?;
+        }
+        InputEvent::Encoder {
+            name,
+            delta,
+            absolute: _,
+        } if delta != 0 => {
+            if matches!(
+                name.as_str(),
+                "k1" | "k2" | "k3" | "k4" | "k5" | "k6" | "k7" | "k8" | "master"
+            ) {
+                println!("[LIVE] encoder {name} delta={delta}");
+            }
+            if name == "master" {
+                let count = state.tracks.len().max(1);
+                let index = (state.selected_track + i32::from(delta)).clamp(0, count as i32 - 1);
+                client.select_track(index as usize)?;
+                return Ok(());
+            }
+            let Some(track_index) = usize::try_from(state.selected_track).ok() else {
+                return Ok(());
+            };
+            let Some(track) = state.tracks.get(track_index).cloned() else {
+                return Ok(());
+            };
+            match name.as_str() {
+                "k1" => {
+                    let value = (track.volume + f64::from(delta) * VOLUME_STEP).clamp(0.0, 1.0);
+                    client.set_volume(value)?;
+                    if let Some(track) = state.tracks.get_mut(track_index) {
+                        track.volume = value;
+                    }
+                }
+                "k2" => {
+                    let value = (track.pan + f64::from(delta) * PAN_STEP).clamp(-1.0, 1.0);
+                    client.set_pan(value)?;
+                    if let Some(track) = state.tracks.get_mut(track_index) {
+                        track.pan = value;
+                    }
+                }
+                "k3" | "k4" => {
+                    let send_index = if name == "k3" { 0 } else { 1 };
+                    let old = track.sends.get(send_index).copied().unwrap_or(0.0);
+                    let value = (old + f64::from(delta) * SEND_STEP).clamp(0.0, 1.0);
+                    client.set_send(send_index, value)?;
+                    if let Some(track) = state.tracks.get_mut(track_index)
+                        && let Some(send) = track.sends.get_mut(send_index)
+                    {
+                        *send = value;
+                    }
+                }
+                "k5" | "k6" | "k7" | "k8" => {
+                    let parameter = name[1..].parse::<usize>().unwrap_or(1) - 5;
+                    let device = state.devices.get_mut(*selected_device);
+                    let Some(device) = device else {
+                        return Ok(());
+                    };
+                    let Some(parameter) = device.parameters.get_mut(parameter) else {
+                        return Ok(());
+                    };
+                    let range = parameter.max - parameter.min;
+                    let normalized = if range.abs() > f64::EPSILON {
+                        (parameter.value - parameter.min) / range
+                    } else {
+                        0.0
+                    };
+                    let next = (normalized + f64::from(delta) * PARAMETER_STEP).clamp(0.0, 1.0);
+                    client.set_device_parameter(*selected_device, parameter_index(&name), next)?;
+                    parameter.value = parameter.min + next * range;
+                }
+                _ => {}
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+fn parameter_index(name: &str) -> usize {
+    name[1..].parse::<usize>().unwrap_or(1) - 5
+}
+
+fn send_updates(display: &Mk3Display, id: DisplayId, canvas: &mut Canvas) -> Result<()> {
+    for rect in canvas.updates() {
+        let pixels = canvas.rect_pixels(rect);
+        display.send_frame(DisplayFormat::Legacy16, id, rect, &pixels)?;
+    }
+    Ok(())
+}
+
+fn draw_state(
+    left: &mut Canvas,
+    right: &mut Canvas,
+    state: &AbletonState,
+    selected_device: usize,
+    have_state: bool,
+) {
+    left.clear(BG);
+    right.clear(BG);
+    left.fill_rect(0, 0, DISPLAY_WIDTH as i32, 48, PANEL);
+    right.fill_rect(0, 0, DISPLAY_WIDTH as i32, 48, PANEL);
+    left.draw_text("OPENMACHINA LIVE", 18, 12, 3, WHITE);
+    right.draw_text("LIVE CONTROL", 18, 12, 3, WHITE);
+
+    if !have_state {
+        left.draw_text("WAITING FOR ABLETON", 40, 120, 2, YELLOW);
+        right.draw_text("Select OpenMachina Remote Script", 28, 120, 2, GRAY);
+        return;
+    }
+
+    let track_name = state
+        .selected_track()
+        .map(|track| track.name.as_str())
+        .unwrap_or("<no track>");
+    left.draw_text(track_name, 24, 64, 3, WHITE);
+    left.draw_text(
+        if state.playing { "PLAYING" } else { "STOPPED" },
+        330,
+        70,
+        2,
+        if state.playing { GREEN } else { GRAY },
+    );
+    if state.recording {
+        left.draw_text("REC", 420, 70, 2, RED);
+    }
+
+    if let Some(track) = state.selected_track() {
+        left.draw_text("VOLUME", 24, 115, 2, GRAY);
+        draw_horizontal_bar(left, 120, 115, 320, 20, track.volume as f32, GREEN);
+        left.draw_text("PAN", 24, 150, 2, GRAY);
+        draw_bipolar_bar(left, 120, 150, 320, 20, track.pan as f32);
+        left.draw_text("SEND A", 24, 185, 2, GRAY);
+        draw_horizontal_bar(
+            left,
+            120,
+            185,
+            320,
+            20,
+            track.sends.first().copied().unwrap_or(0.0) as f32,
+            CYAN,
+        );
+        left.draw_text("SEND B", 24, 220, 2, GRAY);
+        draw_horizontal_bar(
+            left,
+            120,
+            220,
+            320,
+            20,
+            track.sends.get(1).copied().unwrap_or(0.0) as f32,
+            CYAN,
+        );
+    }
+
+    right.draw_text("TRACKS", 18, 64, 2, GRAY);
+    for (index, track) in state.tracks.iter().take(6).enumerate() {
+        let y = 90 + index as i32 * 22;
+        let selected = index as i32 == state.selected_track;
+        right.draw_text(
+            &format!("{:>2} {}", index + 1, truncate(&track.name, 18)),
+            18,
+            y,
+            2,
+            if selected { WHITE } else { GRAY },
+        );
+        if selected {
+            right.fill_rect(14, y - 2, 3, 18, GREEN);
+        }
+    }
+
+    if let Some(track) = state.selected_track() {
+        for (slot, clip) in track.clips.iter().take(8).enumerate() {
+            let x = 20 + slot as i32 * 28;
+            let color = if clip.is_playing {
+                GREEN
+            } else if clip.is_recording {
+                RED
+            } else if clip.has_clip {
+                CYAN
+            } else {
+                DIM
+            };
+            right.fill_rect(x, 235, 20, 20, color);
+        }
+    }
+
+    right.draw_text("DEVICE", 20, 270, 2, GRAY);
+    if let Some(device) = state.devices.get(selected_device) {
+        right.draw_text(&truncate(&device.name, 26), 100, 270, 2, CYAN);
+    }
+}
+
+fn draw_horizontal_bar(
+    canvas: &mut Canvas,
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+    value: f32,
+    color: u16,
+) {
+    canvas.fill_rect(x, y, width, height, PANEL);
+    canvas.fill_rect(
+        x,
+        y,
+        (width as f32 * value.clamp(0.0, 1.0)) as i32,
+        height,
+        color,
+    );
+    canvas.fill_rect(x - 1, y - 1, width + 2, 1, BORDER);
+    canvas.fill_rect(x - 1, y + height, width + 2, 1, BORDER);
+}
+
+fn draw_bipolar_bar(canvas: &mut Canvas, x: i32, y: i32, width: i32, height: i32, value: f32) {
+    canvas.fill_rect(x, y, width, height, PANEL);
+    let center = x + width / 2;
+    let half = width / 2;
+    let value = value.clamp(-1.0, 1.0);
+    if value >= 0.0 {
+        canvas.fill_rect(center, y, (half as f32 * value) as i32, height, CYAN);
+    } else {
+        let span = (half as f32 * -value) as i32;
+        canvas.fill_rect(center - span, y, span, height, CYAN);
+    }
+    canvas.fill_rect(center, y - 2, 2, height + 4, WHITE);
+}
+
+fn truncate(value: &str, max: usize) -> String {
+    if value.chars().count() <= max {
+        value.to_string()
+    } else {
+        value.chars().take(max).collect()
+    }
+}

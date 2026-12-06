@@ -56,13 +56,40 @@ Implemented:
 - Device parameter setting
 - Clip and scene launching
 - JSON state feedback for tracks, clips and selected-track devices
+- `mk3-lab live` MK3 control surface with a two-screen status dashboard
 
-Not yet wired to MK3 controls:
+## MK3 live mapping
 
-- Play/record/stop mapping
-- Track selection via group buttons
-- Encoder-to-mixer/device mappings
-- Clip launching from pads
-- Context-sensitive display feedback
+`cargo run -p mk3-lab -- live` opens the MK3 HID, display and Ableton OSC
+connections.
 
-Those mappings are the next integration step.
+| MK3 control | Action |
+|---|---|
+| Play / Stop | Transport |
+| Record | Toggle record |
+| Group A–H (`g1`..`g8`) | Select track 1–8 |
+| Left / Right arrows | Previous / next track |
+| Master wheel | Previous / next track |
+| Pads 1–16 | Launch the matching clip in the selected track |
+| k1 | Selected track volume |
+| k2 | Selected track pan |
+| k3 / k4 | Send A / Send B |
+| k5..k8 | Parameters 1–4 of the selected device |
+| d1 / d2 | Previous / next device |
+
+The dashboard shows the selected track name, transport state, volume, pan,
+sends, track list, clip slots and selected device name.
+
+The encoder deltas use a reduced live sensitivity:
+`0.001` per raw count for volume/sends, `0.002` for pan and device parameters.
+These are constants in `tools/mk3-lab/src/live.rs` and can be tuned.
+
+## Not yet implemented
+
+- Mute/solo shortcuts
+- Device navigation feedback beyond the device name
+- Clip/scene state colors from the MK3 pads
+- Context-sensitive encoder pages
+- Display hotplug recovery inside the live command
+- Mapping profiles for the live control surface (the mapping is currently
+  code-defined)

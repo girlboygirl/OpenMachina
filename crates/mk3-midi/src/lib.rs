@@ -97,7 +97,7 @@ impl ControlTracker {
                 .and_then(|prev| prev.buttons.get(name))
                 .copied()
                 .unwrap_or(false);
-            if *pressed != was && previous.is_some() {
+            if *pressed != was && (previous.is_some() || *pressed) {
                 events.push(InputEvent::Button {
                     name: name.clone(),
                     pressed: *pressed,
@@ -582,6 +582,26 @@ mod tests {
         assert!(events.iter().any(|event| matches!(
             event,
             InputEvent::Encoder { name, delta, .. } if name == "k1" && *delta == 4
+        )));
+    }
+
+    #[test]
+    fn tracker_emits_initially_pressed_buttons() {
+        use mk3_protocol::ControlsFrame;
+        use std::collections::BTreeMap;
+
+        let frame = ControlsFrame {
+            report_id: 1,
+            raw: vec![],
+            buttons: BTreeMap::from([("play".to_string(), true)]),
+            master_step: 0,
+            knobs: BTreeMap::new(),
+            touch_strips: BTreeMap::new(),
+        };
+        let mut tracker = ControlTracker::new();
+        assert!(tracker.update_controls(&frame).iter().any(|event| matches!(
+            event,
+            InputEvent::Button { name, pressed: true } if name == "play"
         )));
     }
 

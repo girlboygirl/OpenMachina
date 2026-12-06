@@ -212,7 +212,7 @@ class OpenMachina(ControlSurface):
         elif address == "/live/track/volume" and selected is not None and values:
             selected.mixer_device.volume.value = max(0.0, min(1.0, float(values[0])))
         elif address == "/live/track/pan" and selected is not None and values:
-            selected.mixer_device.pan.value = max(-1.0, min(1.0, float(values[0])))
+            selected.mixer_device.panning.value = max(-1.0, min(1.0, float(values[0])))
         elif address == "/live/track/mute" and selected is not None and values:
             selected.mute = bool(int(values[0]))
         elif address == "/live/track/solo" and selected is not None and values:
@@ -293,7 +293,7 @@ class OpenMachina(ControlSurface):
         return {
             "name": str(track.name),
             "volume": float(mixer.volume.value),
-            "pan": float(mixer.pan.value),
+            "pan": float(mixer.panning.value),
             "mute": bool(track.mute),
             "solo": bool(track.solo),
             "sends": sends,

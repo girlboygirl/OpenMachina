@@ -30,9 +30,12 @@ application is built.
   encoders, analog knobs and touch strips to CCs.
 - `mk3-lab midi` can list ports, dry-run the mapped messages, or send to a MIDI
   output. See [`docs/midi-profiles.md`](docs/midi-profiles.md).
-- The Ableton Remote Script and `mk3-ableton` OSC client are implemented for
-  transport, track/mixer, device parameters, clips and scenes. Activation in
-  Live is pending. See [`docs/ableton-remote.md`](docs/ableton-remote.md).
+- The Ableton Remote Script and `mk3-ableton` OSC client are active and verified
+  for state feedback, track selection, transport, volume, pan and tempo.
+- `mk3-lab live` turns the MK3 into an Ableton control surface: transport,
+  track selection, clip launching, encoder volume/pan/sends/device parameters
+  and a two-screen status dashboard.
+- See [`docs/ableton-remote.md`](docs/ableton-remote.md).
 - Direct WASAPI loopback of the MK3 while Live owns ASIO is unavailable.
   FlexASIO was validated as an optional fallback but its global test config
   has been removed. See `docs/decisions/0002-audio-capture.md`.
@@ -55,6 +58,7 @@ cargo run -p mk3-lab -- monitor --fps 10
 cargo run -p mk3-lab -- midi --list-ports
 cargo run -p mk3-lab -- midi --dry-run --verbose
 cargo run -p mk3-lab -- ableton --status --seconds 5
+cargo run -p mk3-lab -- live
 ```
 
 `input` waits for physical controls; press one control at a time when mapping

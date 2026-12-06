@@ -321,8 +321,11 @@ Status as of 2026-12-06.
   `mk3-ableton` OSC client implement transport, track selection, mixer
   volume/pan/mute/solo/sends, device parameters, clip/scene launching and JSON
   state feedback.
-- The Remote Script has been installed in the User Library, but has not yet
-  been activated in Live's Control Surface preferences.
+- The Remote Script is active in Live and verified for state feedback, track
+  selection, transport, volume, pan and tempo.
+- `mk3-lab live` provides an MK3 Ableton control surface: Play/Stop/Record,
+  group-button track selection, clip launching from pads, encoder
+  volume/pan/sends/device parameters and a two-screen status dashboard.
 
 ### Corrected assumptions
 
@@ -344,9 +347,9 @@ Status as of 2026-12-06.
 1. Spectrum feed from the master tap and the remaining DSP metrics (true peak,
    LUFS, stereo correlation).
 2. Verify display hotplug recovery with the monitor reconnection loop.
-3. Activate and verify the Ableton Remote Script in Live.
-4. Wire MK3 transport, track, encoder, pad and display controls to the Ableton
-   OSC client.
+3. Verify the full MK3 live mapping with a populated Live set (clips, devices,
+   multiple tracks).
+4. Add configurable live mappings, mute/solo shortcuts and pad colour feedback.
 5. Virtual MIDI routing helper (or document loopMIDI) for the standalone MIDI
    bridge.
 6. Tauri/React configuration application.

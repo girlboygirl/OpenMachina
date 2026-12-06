@@ -6,6 +6,7 @@ mod display;
 mod input;
 mod inspect;
 mod leds;
+mod live;
 mod midi;
 mod monitor;
 mod osc;
@@ -41,6 +42,8 @@ enum Command {
     Midi(midi::Args),
     /// Control and inspect the Ableton Remote Script over OSC/UDP.
     Ableton(ableton::Args),
+    /// Run the MK3 as an Ableton control surface with display feedback.
+    Live(live::Args),
     /// Watch for device connect/disconnect and read input.
     Watch(watch::Args),
 }
@@ -55,6 +58,7 @@ fn main() -> anyhow::Result<()> {
         Command::Monitor(args) => monitor::run(args),
         Command::Midi(args) => midi::run(args),
         Command::Ableton(args) => ableton::run(args),
+        Command::Live(args) => live::run(args),
         Command::Watch(args) => watch::run(args),
     }
 }
