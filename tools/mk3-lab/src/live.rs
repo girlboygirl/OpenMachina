@@ -34,6 +34,8 @@ const SEND_STEP: f64 = 0.001;
 const PARAMETER_STEP: f64 = 0.002;
 const FLUSH_INTERVAL: Duration = Duration::from_millis(100);
 const ENCODER_CELLS: usize = 8;
+const PAGE_LED_DIM: u8 = 4;
+const NAV_LED_DIM: u8 = 3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Page {
@@ -704,9 +706,21 @@ fn update_leds(
 
     // Navigation buttons: dim when available, bright for the active page.
     // Slot 4 is the physical Mixer LED; slot 2 is Plugin, slot 1 is Channel.
-    let page_mixer = if view.page == Page::Mixer { 63 } else { 10 };
-    let page_device = if view.page == Page::Device { 63 } else { 10 };
-    let page_channel = if view.page == Page::Channel { 63 } else { 10 };
+    let page_mixer = if view.page == Page::Mixer {
+        63
+    } else {
+        PAGE_LED_DIM
+    };
+    let page_device = if view.page == Page::Device {
+        63
+    } else {
+        PAGE_LED_DIM
+    };
+    let page_channel = if view.page == Page::Channel {
+        63
+    } else {
+        PAGE_LED_DIM
+    };
     set_led_slot(&mut buttons, 4, if have_state { page_mixer } else { 0 });
     set_led_slot(&mut buttons, 2, if have_state { page_device } else { 0 });
     set_led_slot(&mut buttons, 1, if have_state { page_channel } else { 0 });
@@ -715,17 +729,29 @@ fn update_leds(
     set_led_slot(
         &mut buttons,
         13,
-        if have_state && device_count > 1 { 8 } else { 0 },
+        if have_state && device_count > 1 {
+            NAV_LED_DIM
+        } else {
+            0
+        },
     );
     set_led_slot(
         &mut buttons,
         14,
-        if have_state && device_count > 1 { 8 } else { 0 },
+        if have_state && device_count > 1 {
+            NAV_LED_DIM
+        } else {
+            0
+        },
     );
     set_led_slot(
         &mut buttons,
         20,
-        if have_state && device_count > 0 { 8 } else { 0 },
+        if have_state && device_count > 0 {
+            NAV_LED_DIM
+        } else {
+            0
+        },
     );
 
     set_named_button_led(

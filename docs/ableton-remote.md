@@ -63,23 +63,43 @@ Implemented:
 `cargo run -p mk3-lab -- live` opens the MK3 HID, display and Ableton OSC
 connections.
 
+The live surface has three pages:
+
+- **Channel** — the selected track's channel strip. k1 volume, k2 pan, k3–k8
+  sends A–F (where available).
+- **Device** — eight parameters of the selected device. Device On is excluded
+  from the encoders; use `d8` to toggle the device.
+- **Mixer** — eight track volumes at a time. The master wheel moves focus by one
+  track; the left/right arrows move the bank by eight tracks.
+
+Page buttons:
+
+| Button | Page |
+|---|---|
+| Channel | Single-channel page |
+| Plugin | Device page |
+| Mixer | Eight-track volume bank |
+
+Other controls:
+
 | MK3 control | Action |
 |---|---|
 | Play / Stop | Transport |
 | Record | Toggle record |
-| Group A–H (`g1`..`g8`) | Select track 1–8 |
+| Group A–H (`g1`..`g8`) | Select track (within the bank on Mixer) |
 | Mute / Solo | Toggle selected-track mute / solo |
-| Left / Right arrows | Previous / next track |
-| Master wheel | Previous / next track |
+| Left / Right arrows | Previous/next track, or ±8 tracks on Mixer |
+| Master wheel | Previous/next track, or ±1 focus on Mixer |
 | Pads 1–16 | Launch the matching clip in the selected track |
-| k1 | Selected track volume |
-| k2 | Selected track pan |
-| k3 / k4 | Send A / Send B |
-| k5..k8 | Parameters 1–4 of the selected device |
 | d1 / d2 | Previous / next device |
+| d8 | Toggle selected device on/off |
 
-The dashboard shows the selected track name, transport state, volume, pan,
-sends, track list, clip slots and selected device name.
+The navigation buttons stay dimly lit with the active page at full brightness
+(4/63 dim, 63/63 active on this hardware). `d1`/`d2`/`d8` use 3/63 when
+available.
+
+The dashboard uses the embedded IBM Plex Mono typeface and shows page-specific
+content plus a labelled four-encoder strip on each screen.
 
 Transport, selected-group and pad LEDs follow the Ableton state. This was
 visually confirmed on hardware: Play/Record/Group A lit while playing and

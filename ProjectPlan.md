@@ -326,9 +326,12 @@ Status as of 2026-12-06.
   state feedback.
 - The Remote Script is active in Live and verified for state feedback, track
   selection, transport, volume, pan and tempo.
-- `mk3-lab live` provides an MK3 Ableton control surface: Play/Stop/Record,
-  group-button track selection, clip launching from pads, encoder
-  volume/pan/sends/device parameters and a two-screen status dashboard.
+- `mk3-lab live` provides an MK3 Ableton control surface with three pages:
+  Channel (selected-track volume/pan/sends), Device (eight parameters, Device On
+  moved to `d8`) and Mixer (eight-track volume bank with wheel/arrow navigation).
+- The dashboard uses embedded IBM Plex Mono (rendered with `ab_glyph`) and
+  labelled four-encoder strips on each screen. Page and device-navigation LEDs
+  are dimly lit, with full brightness for the active page.
 - Ableton-driven LED feedback is confirmed on hardware: Play/Record/Group A
   lit while playing and recording on the selected track. LEDs clear on exit.
 - Selected-track Mute and Solo shortcuts and their LEDs are implemented; they

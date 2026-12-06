@@ -46,11 +46,17 @@ an independent implementation.
 - Licence: MIT
 - Used for: Windows MIDI output in the `mk3-lab midi` bridge.
 
-## font8x8
+## IBM Plex Mono
 
-- Source: https://github.com/s-nakaoka/font8x8
-- Licence: MIT / Apache-2.0
-- Used for: rendering text on the MK3 display dashboard.
+- Source: https://github.com/IBM/plex
+- Licence: SIL Open Font License 1.1 (`crates/mk3-display/assets/OFL.txt`)
+- Used for: the default display typeface on the MK3 dashboard.
+
+## ab_glyph
+
+- Source: https://github.com/alexheretic/ab-glyph
+- Licence: Apache-2.0 / MIT
+- Used for: rasterising the embedded IBM Plex Mono font into RGB565 text.
 
 ## Native Instruments
 

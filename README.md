@@ -32,11 +32,14 @@ application is built.
   output. See [`docs/midi-profiles.md`](docs/midi-profiles.md).
 - The Ableton Remote Script and `mk3-ableton` OSC client are active and verified
   for state feedback, track selection, transport, volume, pan and tempo.
-- `mk3-lab live` turns the MK3 into an Ableton control surface: transport,
-  track selection, clip launching, encoder volume/pan/sends/device parameters
-  and a two-screen status dashboard.
-- Ableton-driven LED feedback is confirmed on hardware: Play, Record and the
-  selected group LED follow the Live state, and pads reflect clip states.
+- `mk3-lab live` turns the MK3 into an Ableton control surface with Channel,
+  Device and Mixer pages, labelled encoder strips, transport, track selection,
+  clip launching, volume/pan/sends/device parameters and a two-screen dashboard.
+- The display renderer uses embedded IBM Plex Mono via `ab_glyph`; the font is
+  intended to become configurable in the desktop shell.
+- Ableton-driven LED feedback is confirmed on hardware: Play, Record, selected
+  group and page navigation LEDs follow the Live state, and pads reflect clip
+  states.
 - See [`docs/ableton-remote.md`](docs/ableton-remote.md).
 - Direct WASAPI loopback of the MK3 while Live owns ASIO is unavailable.
   FlexASIO was validated as an optional fallback but its global test config
