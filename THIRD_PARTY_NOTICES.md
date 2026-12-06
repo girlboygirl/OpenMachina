@@ -40,6 +40,12 @@ an independent implementation.
 - Used for: generating the `OpenMachina Tap.amxd` Max for Live device from a
   Python script. This is a development-time tool; it is not shipped to users.
 
+## midir
+
+- Source: https://github.com/Boddlnagg/midir
+- Licence: MIT
+- Used for: Windows MIDI output in the `mk3-lab midi` bridge.
+
 ## font8x8
 
 - Source: https://github.com/s-nakaoka/font8x8

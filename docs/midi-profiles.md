@@ -1,0 +1,112 @@
+# MIDI profiles
+
+OpenMachina maps MK3 controls to MIDI through JSON profiles in `profiles/`.
+The default profile is [`profiles/default.json`](../profiles/default.json).
+
+## Commands
+
+```powershell
+# Show available MIDI output ports
+cargo run -p mk3-lab -- midi --list-ports
+
+# Validate and print the generated messages without opening a port
+cargo run -p mk3-lab -- midi --dry-run --verbose
+
+# Send to a MIDI output port (default: Maschine MK3 Ctrl MIDI)
+cargo run -p mk3-lab -- midi --port "Maschine MK3 Ctrl MIDI"
+```
+
+`--profile <path>` selects another profile. `--seconds N` stops after N
+seconds.
+
+## Profile format
+
+```json
+{
+  "name": "Default",
+  "controls": {
+    "play": {
+      "type": "note",
+      "channel": 1,
+      "note": 36,
+      "mode": "momentary"
+    },
+    "shift": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 27,
+      "mode": "toggle"
+    },
+    "k1": {
+      "type": "encoder",
+      "channel": 1,
+      "cc": 100,
+      "mode": "relative_offset",
+      "max": 4095,
+      "sensitivity": 32
+    },
+    "pad1": {
+      "type": "note",
+      "channel": 1,
+      "note": 36,
+      "mode": "momentary"
+    }
+  }
+}
+```
+
+### Mappings
+
+- `note` — note on with velocity 127 for buttons; pads use pressure-derived
+  velocity. Release sends note off.
+- `cc` — 127 on press, 0 on release.
+- `encoder` — relative or absolute CC output.
+- `disabled` — explicitly ignored.
+
+### Button modes
+
+- `momentary` — on while held.
+- `toggle` — alternates on/off on each press; releases are ignored.
+
+### Encoder modes
+
+- `relative_offset` — 64 = no movement, 65 = one step up, 63 = one step down.
+- `relative_signed` — 1 = up, 127 = down.
+- `absolute` — scale the raw absolute position to 0..=127 using `max`.
+
+The macro encoders are **stepless**. `sensitivity` is the number of raw counts
+per MIDI step in relative modes. The default uses `32` for the macro encoders,
+which is about 128 MIDI steps for a full 4096-count revolution. Remainders are
+accumulated, so slow movement is not lost. The master wheel uses `max: 15` and
+`sensitivity: 1`.
+
+### Control names
+
+- Buttons: `play`, `shift`, `g1`...`g8`, `scene`, `pattern`, `d1`...`d8`, etc.
+  The full set comes from `crates/mk3-protocol/assets/maschine_mk3_config.json`.
+- Macro encoders: `k1`...`k8`.
+- Master wheel: `master`.
+- Analog knobs: `micInGain`, `headphoneVolume`, `masterVolume`.
+- Touch strips: `touchStrip1`, `touchStrip2`.
+- Pads: `pad1`...`pad16`.
+
+Profiles are validated against the embedded MK3 control map at startup.
+
+## Default mapping
+
+- Pads: notes 36..51 on channel 1.
+- Buttons: sequential CC numbers starting at 20 in the embedded button order.
+- Macro encoders: CC 100..107, relative offset.
+- Master wheel: CC 108, relative offset.
+- Master volume: CC 7.
+- Headphone volume: CC 8.
+- Mic gain: CC 9.
+- Touch strips: CC 10 and 11.
+
+## Routing to Ableton
+
+`Maschine MK3 Ctrl MIDI` is a device port, not a software loopback. To feed
+Ableton with this MIDI bridge, use a virtual MIDI cable (for example loopMIDI)
+as the output and enable it as a MIDI input in Live. The primary Ableton
+integration path remains the planned Remote Script over OSC/UDP, which does not
+need a virtual MIDI port.

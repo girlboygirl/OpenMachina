@@ -5,6 +5,7 @@ mod display;
 mod input;
 mod inspect;
 mod leds;
+mod midi;
 mod monitor;
 mod osc;
 mod watch;
@@ -35,6 +36,8 @@ enum Command {
     Display(display::Args),
     /// Render live peak/RMS levels from the M4L tap on both displays.
     Monitor(monitor::Args),
+    /// Map MK3 controls to a MIDI output using a profile.
+    Midi(midi::Args),
     /// Watch for device connect/disconnect and read input.
     Watch(watch::Args),
 }
@@ -47,6 +50,7 @@ fn main() -> anyhow::Result<()> {
         Command::Leds(args) => leds::run(args),
         Command::Display(args) => display::run(args),
         Command::Monitor(args) => monitor::run(args),
+        Command::Midi(args) => midi::run(args),
         Command::Watch(args) => watch::run(args),
     }
 }

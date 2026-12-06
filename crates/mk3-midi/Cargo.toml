@@ -1,0 +1,12 @@
+[package]
+name = "mk3-midi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "MIDI mapping engine for Maschine MK3 control profiles"
+
+[dependencies]
+anyhow = { workspace = true }
+mk3-config = { path = "../mk3-config" }
+mk3-protocol = { path = "../mk3-protocol" }

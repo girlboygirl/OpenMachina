@@ -1,0 +1,13 @@
+[package]
+name = "mk3-config"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Profiles and control mappings for OpenMachina"
+
+[dependencies]
+anyhow = { workspace = true }
+mk3-protocol = { path = "../mk3-protocol" }
+serde = { workspace = true }
+serde_json = { workspace = true }

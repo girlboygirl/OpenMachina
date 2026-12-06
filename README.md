@@ -25,6 +25,11 @@ application is built.
   dirty-rectangle tracking. The monitor sends only changed regions (about 3.6
   bulk transfers per frame at 10 fps on the current dashboard) and reconnects
   the display handle if it disappears.
+- The `mk3-config` and `mk3-midi` crates provide JSON profiles and a testable
+  MIDI mapping engine. The default profile maps pads to notes and buttons,
+  encoders, analog knobs and touch strips to CCs.
+- `mk3-lab midi` can list ports, dry-run the mapped messages, or send to a MIDI
+  output. See [`docs/midi-profiles.md`](docs/midi-profiles.md).
 - Direct WASAPI loopback of the MK3 while Live owns ASIO is unavailable.
   FlexASIO was validated as an optional fallback but its global test config
   has been removed. See `docs/decisions/0002-audio-capture.md`.
@@ -44,6 +49,8 @@ cargo run -p mk3-lab -- leds --mode walk
 cargo run -p mk3-lab -- leds --mode off
 cargo run -p mk3-lab -- display --display both --pattern bars
 cargo run -p mk3-lab -- monitor --fps 10
+cargo run -p mk3-lab -- midi --list-ports
+cargo run -p mk3-lab -- midi --dry-run --verbose
 ```
 
 `input` waits for physical controls; press one control at a time when mapping
@@ -66,9 +73,12 @@ Drag **OpenMachina Tap** onto Live's Master track and play audio. See
 crates/mk3-protocol/   Pure wire-format codecs and mapping data
 crates/mk3-hardware/   HID discovery, background input events, WinUSB display transport
 crates/mk3-display/    Framebuffer, text drawing and dirty-rectangle tracking
-tools/mk3-lab/         Diagnostic CLI (inspect/input/leds/display/monitor/watch)
+crates/mk3-config/     JSON control profiles and validation
+crates/mk3-midi/       MIDI mapping engine and edge tracker
+tools/mk3-lab/         Diagnostic CLI (inspect/input/leds/display/monitor/midi/watch)
 tools/m4l-tap/         Max for Live master tap and generator
 tools/audio-probe/     WASAPI/OSC feasibility probes
+profiles/              Editable MIDI profiles
 scripts/               Windows baseline and driver helpers
 docs/                  Baseline, protocol notes and decisions
 ```

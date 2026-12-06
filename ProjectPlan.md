@@ -310,6 +310,13 @@ Status as of 2026-12-06.
   - `mk3-display` — framebuffer, text drawing and dirty-rectangle tracking.
 - The monitor now transfers only changed display regions. The current dashboard
   averages about 3.6 bulk transfers per frame at 10 fps.
+- `mk3-config` and `mk3-midi` provide validated JSON profiles and a testable
+  MIDI mapping engine.
+- `mk3-lab midi` lists ports, dry-runs mapped messages and can send to a MIDI
+  output. The default profile maps pads, buttons, macro encoders, master wheel,
+  analog knobs and touch strips.
+- Encoder inputs are stepless; relative MIDI output uses a 32-count-per-step
+  sensitivity with remainder accumulation.
 
 ### Corrected assumptions
 
@@ -331,18 +338,23 @@ Status as of 2026-12-06.
 1. Spectrum feed from the master tap and the remaining DSP metrics (true peak,
    LUFS, stereo correlation).
 2. Verify display hotplug recovery with the monitor reconnection loop.
-3. Configuration model and profile persistence (`mk3-config`).
-4. MIDI mapping engine.
-5. Ableton Remote Script over OSC/UDP.
-6. Tauri/React configuration application.
+3. Ableton Remote Script over OSC/UDP.
+4. Virtual MIDI routing helper (or document loopMIDI) for the standalone MIDI
+   bridge.
+5. Tauri/React configuration application.
 
 ### Working artifact layout
 
 ```text
 crates/mk3-protocol/       verified HID/display codecs and mapping data
-tools/mk3-lab/             inspect/input/leds/display/monitor/watch CLI
+crates/mk3-hardware/       HID event stream and WinUSB display transport
+crates/mk3-display/        framebuffer, drawing and dirty rectangles
+crates/mk3-config/         JSON profiles and validation
+crates/mk3-midi/           MIDI mapping engine
+tools/mk3-lab/             inspect/input/leds/display/monitor/midi/watch CLI
 tools/m4l-tap/             generated Max for Live master tap and builder
 tools/audio-probe/         WASAPI and OSC feasibility probes
+profiles/                  editable MIDI profiles
 drivers/mk3-winusb/        lab INF for WinUSB on MI_05
 docs/                      baseline, protocol notes and decisions
 ```

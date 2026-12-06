@@ -1,0 +1,647 @@
+{
+  "name": "Default",
+  "controls": {
+    "navPush": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 20,
+      "mode": "momentary"
+    },
+    "pedalConnected": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 21,
+      "mode": "momentary"
+    },
+    "navUp": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 22,
+      "mode": "momentary"
+    },
+    "navRight": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 23,
+      "mode": "momentary"
+    },
+    "navDown": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 24,
+      "mode": "momentary"
+    },
+    "navLeft": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 25,
+      "mode": "momentary"
+    },
+    "shift": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 26,
+      "mode": "momentary"
+    },
+    "d8": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 27,
+      "mode": "momentary"
+    },
+    "g1": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 28,
+      "mode": "momentary"
+    },
+    "g2": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 29,
+      "mode": "momentary"
+    },
+    "g3": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 30,
+      "mode": "momentary"
+    },
+    "g4": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 31,
+      "mode": "momentary"
+    },
+    "g5": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 32,
+      "mode": "momentary"
+    },
+    "g6": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 33,
+      "mode": "momentary"
+    },
+    "g7": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 34,
+      "mode": "momentary"
+    },
+    "g8": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 35,
+      "mode": "momentary"
+    },
+    "notes": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 36,
+      "mode": "momentary"
+    },
+    "volume": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 37,
+      "mode": "momentary"
+    },
+    "swing": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 38,
+      "mode": "momentary"
+    },
+    "tempo": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 39,
+      "mode": "momentary"
+    },
+    "noteRepeatArp": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 40,
+      "mode": "momentary"
+    },
+    "lock": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 41,
+      "mode": "momentary"
+    },
+    "padMode": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 42,
+      "mode": "momentary"
+    },
+    "keyboard": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 43,
+      "mode": "momentary"
+    },
+    "chords": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 44,
+      "mode": "momentary"
+    },
+    "step": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 45,
+      "mode": "momentary"
+    },
+    "fixedVel": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 46,
+      "mode": "momentary"
+    },
+    "scene": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 47,
+      "mode": "momentary"
+    },
+    "pattern": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 48,
+      "mode": "momentary"
+    },
+    "events": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 49,
+      "mode": "momentary"
+    },
+    "microphoneConnected": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 50,
+      "mode": "momentary"
+    },
+    "variationNavigate": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 51,
+      "mode": "momentary"
+    },
+    "duplicateDouble": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 52,
+      "mode": "momentary"
+    },
+    "select": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 53,
+      "mode": "momentary"
+    },
+    "solo": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 54,
+      "mode": "momentary"
+    },
+    "muteChoke": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 55,
+      "mode": "momentary"
+    },
+    "pitch": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 56,
+      "mode": "momentary"
+    },
+    "mod": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 57,
+      "mode": "momentary"
+    },
+    "performFxSelect": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 58,
+      "mode": "momentary"
+    },
+    "restartLoop": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 59,
+      "mode": "momentary"
+    },
+    "eraseReplace": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 60,
+      "mode": "momentary"
+    },
+    "tapMetro": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 61,
+      "mode": "momentary"
+    },
+    "followGrid": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 62,
+      "mode": "momentary"
+    },
+    "play": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 63,
+      "mode": "momentary"
+    },
+    "recCountIn": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 64,
+      "mode": "momentary"
+    },
+    "stop": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 65,
+      "mode": "momentary"
+    },
+    "macroSet": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 66,
+      "mode": "momentary"
+    },
+    "settings": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 67,
+      "mode": "momentary"
+    },
+    "arrowRight": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 68,
+      "mode": "momentary"
+    },
+    "sampling": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 69,
+      "mode": "momentary"
+    },
+    "mixer": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 70,
+      "mode": "momentary"
+    },
+    "plugin": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 71,
+      "mode": "momentary"
+    },
+    "channelMidi": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 72,
+      "mode": "momentary"
+    },
+    "arranger": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 73,
+      "mode": "momentary"
+    },
+    "browserPlugin": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 74,
+      "mode": "momentary"
+    },
+    "arrowLeft": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 75,
+      "mode": "momentary"
+    },
+    "fileSave": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 76,
+      "mode": "momentary"
+    },
+    "auto": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 77,
+      "mode": "momentary"
+    },
+    "d1": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 78,
+      "mode": "momentary"
+    },
+    "d2": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 79,
+      "mode": "momentary"
+    },
+    "d3": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 80,
+      "mode": "momentary"
+    },
+    "d4": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 81,
+      "mode": "momentary"
+    },
+    "d5": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 82,
+      "mode": "momentary"
+    },
+    "d6": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 83,
+      "mode": "momentary"
+    },
+    "d7": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 84,
+      "mode": "momentary"
+    },
+    "navTouch": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 85,
+      "mode": "momentary"
+    },
+    "knobTouch8": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 86,
+      "mode": "momentary"
+    },
+    "knobTouch7": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 87,
+      "mode": "momentary"
+    },
+    "knobTouch6": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 88,
+      "mode": "momentary"
+    },
+    "knobTouch5": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 89,
+      "mode": "momentary"
+    },
+    "knobTouch4": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 90,
+      "mode": "momentary"
+    },
+    "knobTouch3": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 91,
+      "mode": "momentary"
+    },
+    "knobTouch2": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 92,
+      "mode": "momentary"
+    },
+    "knobTouch1": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 93,
+      "mode": "momentary"
+    },
+    "k1": {
+      "type": "encoder",
+      "channel": 1,
+      "cc": 100,
+      "mode": "relative_offset",
+      "max": 4095,
+      "sensitivity": 32
+    },
+    "k2": {
+      "type": "encoder",
+      "channel": 1,
+      "cc": 101,
+      "mode": "relative_offset",
+      "max": 4095,
+      "sensitivity": 32
+    },
+    "k3": {
+      "type": "encoder",
+      "channel": 1,
+      "cc": 102,
+      "mode": "relative_offset",
+      "max": 4095,
+      "sensitivity": 32
+    },
+    "k4": {
+      "type": "encoder",
+      "channel": 1,
+      "cc": 103,
+      "mode": "relative_offset",
+      "max": 4095,
+      "sensitivity": 32
+    },
+    "k5": {
+      "type": "encoder",
+      "channel": 1,
+      "cc": 104,
+      "mode": "relative_offset",
+      "max": 4095,
+      "sensitivity": 32
+    },
+    "k6": {
+      "type": "encoder",
+      "channel": 1,
+      "cc": 105,
+      "mode": "relative_offset",
+      "max": 4095,
+      "sensitivity": 32
+    },
+    "k7": {
+      "type": "encoder",
+      "channel": 1,
+      "cc": 106,
+      "mode": "relative_offset",
+      "max": 4095,
+      "sensitivity": 32
+    },
+    "k8": {
+      "type": "encoder",
+      "channel": 1,
+      "cc": 107,
+      "mode": "relative_offset",
+      "max": 4095,
+      "sensitivity": 32
+    },
+    "master": {
+      "type": "encoder",
+      "channel": 1,
+      "cc": 108,
+      "mode": "relative_offset",
+      "max": 15,
+      "sensitivity": 1
+    },
+    "micInGain": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 9,
+      "mode": "momentary"
+    },
+    "headphoneVolume": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 8,
+      "mode": "momentary"
+    },
+    "masterVolume": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 7,
+      "mode": "momentary"
+    },
+    "touchStrip1": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 10,
+      "mode": "momentary"
+    },
+    "touchStrip2": {
+      "type": "cc",
+      "channel": 1,
+      "cc": 11,
+      "mode": "momentary"
+    },
+    "pad1": {
+      "type": "note",
+      "channel": 1,
+      "note": 36,
+      "mode": "momentary"
+    },
+    "pad2": {
+      "type": "note",
+      "channel": 1,
+      "note": 37,
+      "mode": "momentary"
+    },
+    "pad3": {
+      "type": "note",
+      "channel": 1,
+      "note": 38,
+      "mode": "momentary"
+    },
+    "pad4": {
+      "type": "note",
+      "channel": 1,
+      "note": 39,
+      "mode": "momentary"
+    },
+    "pad5": {
+      "type": "note",
+      "channel": 1,
+      "note": 40,
+      "mode": "momentary"
+    },
+    "pad6": {
+      "type": "note",
+      "channel": 1,
+      "note": 41,
+      "mode": "momentary"
+    },
+    "pad7": {
+      "type": "note",
+      "channel": 1,
+      "note": 42,
+      "mode": "momentary"
+    },
+    "pad8": {
+      "type": "note",
+      "channel": 1,
+      "note": 43,
+      "mode": "momentary"
+    },
+    "pad9": {
+      "type": "note",
+      "channel": 1,
+      "note": 44,
+      "mode": "momentary"
+    },
+    "pad10": {
+      "type": "note",
+      "channel": 1,
+      "note": 45,
+      "mode": "momentary"
+    },
+    "pad11": {
+      "type": "note",
+      "channel": 1,
+      "note": 46,
+      "mode": "momentary"
+    },
+    "pad12": {
+      "type": "note",
+      "channel": 1,
+      "note": 47,
+      "mode": "momentary"
+    },
+    "pad13": {
+      "type": "note",
+      "channel": 1,
+      "note": 48,
+      "mode": "momentary"
+    },
+    "pad14": {
+      "type": "note",
+      "channel": 1,
+      "note": 49,
+      "mode": "momentary"
+    },
+    "pad15": {
+      "type": "note",
+      "channel": 1,
+      "note": 50,
+      "mode": "momentary"
+    },
+    "pad16": {
+      "type": "note",
+      "channel": 1,
+      "note": 51,
+      "mode": "momentary"
+    }
+  }
+}
