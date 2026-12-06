@@ -30,6 +30,8 @@ USB\VID_17CC&PID_1600&MI_05
 For the lab machine the package was signed with a generated self-signed code
 signing certificate and installed with `pnputil /add-driver ... /install`.
 The certificate was imported into the local machine's Trusted Publisher store.
+The private key and PFX were deleted after installation; only the public
+certificate remains trusted so the installed package can be verified again.
 This certificate is a lab convenience, not a distribution mechanism. A shipping
 installer must use a properly signed driver package or document an explicit
 user-approved driver installation step.

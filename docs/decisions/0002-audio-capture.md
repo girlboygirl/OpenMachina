@@ -147,5 +147,6 @@ software-only fallback for users who do not want a device on the Live master.
   (10 s, 1 kHz, stereo, 48 kHz).
 - Probe: `tools/audio-probe/loopback_probe.py`.
 
-The global FlexASIO config is a lab artifact. Restore/remove it after the
-experiment so it does not silently change other applications.
+The global FlexASIO config was a lab artifact and has been removed after
+testing so it does not silently change other applications. The settings above
+can be recreated if the fallback is needed again.

@@ -20,9 +20,9 @@ application is built.
   keeps using the MK3 ASIO driver.
 - Stereo pass-through and the live dashboard on both MK3 displays are confirmed
   working at 8 fps.
-- Direct WASAPI loopback of the MK3 while Live owns ASIO is unavailable;
-  FlexASIO remains an optional fallback. See
-  `docs/decisions/0002-audio-capture.md`.
+- Direct WASAPI loopback of the MK3 while Live owns ASIO is unavailable.
+  FlexASIO was validated as an optional fallback but its global test config
+  has been removed. See `docs/decisions/0002-audio-capture.md`.
 
 See [`docs/windows-baseline.md`](docs/windows-baseline.md) and
 [`docs/protocol/usb-interfaces.md`](docs/protocol/usb-interfaces.md).
