@@ -32,6 +32,28 @@ const VOLUME_STEP: f64 = 0.001;
 const PAN_STEP: f64 = 0.002;
 const SEND_STEP: f64 = 0.001;
 const PARAMETER_STEP: f64 = 0.002;
+const FLUSH_INTERVAL: Duration = Duration::from_millis(100);
+
+#[derive(Default)]
+struct PendingMixer {
+    track: Option<usize>,
+    device: Option<usize>,
+    volume: f64,
+    pan: f64,
+    sends: [f64; 2],
+    parameters: [f64; 4],
+}
+
+impl PendingMixer {
+    fn clear(&mut self) {
+        *self = Self::default();
+    }
+
+    fn clear_parameters(&mut self) {
+        self.device = None;
+        self.parameters = [0.0; 4];
+    }
+}
 
 #[derive(Debug, ClapArgs)]
 pub struct Args {
@@ -80,6 +102,8 @@ pub fn run(args: Args) -> Result<()> {
     let mut selected_device = 0usize;
     let mut last_encoder = Instant::now() - Duration::from_secs(1);
     let mut tracker = ControlTracker::new();
+    let mut pending = PendingMixer::default();
+    let mut last_flush = Instant::now();
     let mut last_render = Instant::now() - Duration::from_secs(1);
     let render_period = Duration::from_secs_f32(1.0 / args.fps.max(1) as f32);
     let started = Instant::now();
@@ -126,12 +150,24 @@ pub fn run(args: Args) -> Result<()> {
                         if matches!(&input, InputEvent::Encoder { .. }) {
                             last_encoder = Instant::now();
                         }
-                        handle_input(&client, &mut state, &mut selected_device, input)?;
+                        handle_input(
+                            &client,
+                            &mut state,
+                            &mut selected_device,
+                            &mut pending,
+                            input,
+                        )?;
                     }
                 }
                 DeviceEvent::Pads(report) => {
                     for input in tracker.update_pads(&report) {
-                        handle_input(&client, &mut state, &mut selected_device, input)?;
+                        handle_input(
+                            &client,
+                            &mut state,
+                            &mut selected_device,
+                            &mut pending,
+                            input,
+                        )?;
                     }
                 }
                 DeviceEvent::Disconnected(error) => {
@@ -141,6 +177,11 @@ pub fn run(args: Args) -> Result<()> {
                     eprintln!("MK3 input error: {error}");
                 }
             }
+        }
+
+        if last_flush.elapsed() >= FLUSH_INTERVAL {
+            flush_mixer(&client, &mut pending, state.selected_track, selected_device)?;
+            last_flush = Instant::now();
         }
 
         if last_render.elapsed() >= render_period {
@@ -187,6 +228,7 @@ pub fn run(args: Args) -> Result<()> {
         std::thread::sleep(Duration::from_millis(5));
     }
 
+    flush_mixer(&client, &mut pending, state.selected_track, selected_device)?;
     // Do not leave transport/group/pad LEDs stuck on after the process exits.
     let _ = update_leds(&hid, &config, &AbletonState::default(), false);
     println!("Live control surface stopped.");
@@ -197,6 +239,7 @@ fn handle_input(
     client: &AbletonClient,
     state: &mut AbletonState,
     selected_device: &mut usize,
+    pending: &mut PendingMixer,
     input: InputEvent,
 ) -> Result<()> {
     match input {
@@ -245,17 +288,22 @@ fn handle_input(
                 .strip_prefix('g')
                 .and_then(|value| value.parse::<usize>().ok())
             {
+                pending.clear();
                 client.select_track(index.saturating_sub(1))?;
             } else if name == "arrowLeft" {
+                pending.clear();
                 let index = (state.selected_track - 1).max(0);
                 client.select_track(index as usize)?;
             } else if name == "arrowRight" {
+                pending.clear();
                 let count = state.tracks.len().max(1);
                 let index = (state.selected_track + 1).min(count as i32 - 1);
                 client.select_track(index as usize)?;
             } else if name == "d1" {
+                pending.clear_parameters();
                 *selected_device = selected_device.saturating_sub(1);
             } else if name == "d2" {
+                pending.clear_parameters();
                 *selected_device = selected_device.saturating_add(1);
             } else if name == "scene" {
                 client.launch_scene(0)?;
@@ -277,6 +325,7 @@ fn handle_input(
                 println!("[LIVE] encoder {name} delta={delta}");
             }
             if name == "master" {
+                pending.clear();
                 let count = state.tracks.len().max(1);
                 let index = (state.selected_track + i32::from(delta)).clamp(0, count as i32 - 1);
                 client.select_track(index as usize)?;
@@ -291,14 +340,16 @@ fn handle_input(
             match name.as_str() {
                 "k1" => {
                     let delta = f64::from(delta) * VOLUME_STEP;
-                    client.adjust_volume(delta)?;
+                    pending.track = Some(track_index);
+                    pending.volume += delta;
                     if let Some(track) = state.tracks.get_mut(track_index) {
                         track.volume = (track.volume + delta).clamp(0.0, 1.0);
                     }
                 }
                 "k2" => {
                     let delta = f64::from(delta) * PAN_STEP;
-                    client.adjust_pan(delta)?;
+                    pending.track = Some(track_index);
+                    pending.pan += delta;
                     if let Some(track) = state.tracks.get_mut(track_index) {
                         track.pan = (track.pan + delta).clamp(-1.0, 1.0);
                     }
@@ -306,7 +357,8 @@ fn handle_input(
                 "k3" | "k4" => {
                     let send_index = if name == "k3" { 0 } else { 1 };
                     let delta = f64::from(delta) * SEND_STEP;
-                    client.adjust_send(send_index, delta)?;
+                    pending.track = Some(track_index);
+                    pending.sends[send_index] += delta;
                     if let Some(track) = state.tracks.get_mut(track_index)
                         && let Some(send) = track.sends.get_mut(send_index)
                     {
@@ -323,7 +375,9 @@ fn handle_input(
                         return Ok(());
                     };
                     let delta = f64::from(delta) * PARAMETER_STEP;
-                    client.adjust_device_parameter(*selected_device, parameter_index, delta)?;
+                    pending.track = Some(track_index);
+                    pending.device = Some(*selected_device);
+                    pending.parameters[parameter_index] += delta;
                     let range = parameter.max - parameter.min;
                     let normalized = if range.abs() > f64::EPSILON {
                         (parameter.value - parameter.min) / range
@@ -338,6 +392,55 @@ fn handle_input(
         }
         _ => {}
     }
+    Ok(())
+}
+
+fn flush_mixer(
+    client: &AbletonClient,
+    pending: &mut PendingMixer,
+    selected_track: i32,
+    selected_device: usize,
+) -> Result<()> {
+    let Some(pending_track) = pending.track else {
+        return Ok(());
+    };
+    let Ok(selected_track) = usize::try_from(selected_track) else {
+        pending.clear();
+        return Ok(());
+    };
+    if pending_track != selected_track {
+        pending.clear();
+        return Ok(());
+    }
+
+    if pending.volume.abs() > 1.0e-12 {
+        client.adjust_volume(pending.volume)?;
+        pending.volume = 0.0;
+    }
+    if pending.pan.abs() > 1.0e-12 {
+        client.adjust_pan(pending.pan)?;
+        pending.pan = 0.0;
+    }
+    for index in 0..pending.sends.len() {
+        let delta = pending.sends[index];
+        if delta.abs() > 1.0e-12 {
+            client.adjust_send(index, delta)?;
+            pending.sends[index] = 0.0;
+        }
+    }
+
+    if pending.device == Some(selected_device) {
+        for index in 0..pending.parameters.len() {
+            let delta = pending.parameters[index];
+            if delta.abs() > 1.0e-12 {
+                client.adjust_device_parameter(selected_device, index, delta)?;
+                pending.parameters[index] = 0.0;
+            }
+        }
+    } else if pending.device.is_some() {
+        pending.clear_parameters();
+    }
+
     Ok(())
 }
 
