@@ -85,9 +85,17 @@ Transport, selected-group and pad LEDs follow the Ableton state. This was
 visually confirmed on hardware: Play/Record/Group A lit while playing and
 recording on track 1. Pads remain dark for tracks without clips.
 
-The encoder deltas use a reduced live sensitivity:
-`0.001` per raw count for volume/sends, `0.002` for pan and device parameters.
-These are constants in `tools/mk3-lab/src/live.rs` and can be tuned.
+The macro encoders are stepless with a 0–999 position range. The app accumulates
+encoder deltas and sends one **relative** Ableton command every 100 ms, matching
+Live's Remote Script tick. This keeps slow, moderate and fast turns on the same
+command cadence and avoids queued absolute values.
+
+The live sensitivity is `0.001` per raw count for volume/sends and `0.002` for
+pan and device parameters. These are constants in
+`tools/mk3-lab/src/live.rs` and can be tuned.
+
+A single +0.05 relative volume step reached Ableton in about 140 ms. The
+coalesced encoder path was verified on hardware and passed testing.
 
 ## Not yet implemented
 

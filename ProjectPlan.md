@@ -317,6 +317,9 @@ Status as of 2026-12-06.
   analog knobs and touch strips.
 - Encoder inputs are stepless with a 0–999 position range; relative MIDI output
   uses an 8-count-per-step sensitivity with remainder accumulation.
+- Live encoder updates accumulate raw deltas and flush one relative OSC command
+  per 100 ms Remote Script tick. The 1000-count seam is fixed, and the coalesced
+  encoder path passed hardware testing without jitter.
 - The Ableton Remote Script (`app/ableton-remote/OpenMachina`) and the
   `mk3-ableton` OSC client implement transport, track selection, mixer
   volume/pan/mute/solo/sends, device parameters, clip/scene launching and JSON
