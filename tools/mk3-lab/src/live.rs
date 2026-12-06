@@ -21,7 +21,10 @@ use mk3_ableton::{AbletonClient, AbletonState, DEFAULT_CONTROL_PORT, DEFAULT_FEE
 use mk3_display::Canvas;
 use mk3_hardware::{DeviceEvent, Mk3Display, Mk3Hid};
 use mk3_midi::{ControlTracker, InputEvent};
-use mk3_protocol::{DISPLAY_WIDTH, DisplayFormat, DisplayId};
+use mk3_protocol::{
+    ColorRgb, ControllerConfig, DISPLAY_WIDTH, DisplayFormat, DisplayId, blank_button_leds,
+    set_named_button_led,
+};
 
 use crate::dashboard::{BG, BORDER, CYAN, DIM, GRAY, GREEN, PANEL, RED, WHITE, YELLOW};
 
@@ -50,10 +53,12 @@ pub struct Args {
 pub fn run(args: Args) -> Result<()> {
     let client = AbletonClient::new(args.control_port, args.feedback_port)
         .context("failed to create Ableton client")?;
+    let config = ControllerConfig::load_embedded()?;
     let hid = Mk3Hid::open()?;
     println!("MK3 connected: {}", hid.summary.path);
     let stop = Arc::new(AtomicBool::new(false));
-    let reader = hid.spawn_reader(mk3_protocol::ControllerConfig::load_embedded()?, stop)?;
+    let reader = hid.spawn_reader(config.clone(), stop)?;
+    let mut leds_ok = true;
 
     let mut display = if args.no_display {
         None
@@ -125,6 +130,12 @@ pub fn run(args: Args) -> Result<()> {
                 if let Err(error) = result {
                     eprintln!("Display lost: {error:#}");
                     display = None;
+                }
+            }
+            if leds_ok {
+                if let Err(error) = update_leds(&hid, &config, &state, have_state) {
+                    eprintln!("LED update failed: {error:#}");
+                    leds_ok = false;
                 }
             }
         }
@@ -281,6 +292,64 @@ fn handle_input(
 
 fn parameter_index(name: &str) -> usize {
     name[1..].parse::<usize>().unwrap_or(1) - 5
+}
+
+fn update_leds(
+    hid: &Mk3Hid,
+    config: &ControllerConfig,
+    state: &AbletonState,
+    have_state: bool,
+) -> Result<()> {
+    let green = config.nearest_palette_index(ColorRgb::new(0, 220, 80));
+    let red = config.nearest_palette_index(ColorRgb::new(240, 40, 50));
+    let blue = config.nearest_palette_index(ColorRgb::new(40, 150, 255));
+    let mut buttons = blank_button_leds();
+
+    set_named_button_led(
+        &mut buttons,
+        config,
+        "play",
+        if have_state && state.playing { 63 } else { 0 },
+    )?;
+    set_named_button_led(
+        &mut buttons,
+        config,
+        "stop",
+        if have_state && !state.playing { 63 } else { 0 },
+    )?;
+    set_named_button_led(
+        &mut buttons,
+        config,
+        "recCountIn",
+        if have_state && state.recording { 63 } else { 0 },
+    )?;
+    for index in 1..=8 {
+        let selected = have_state && state.selected_track == index - 1;
+        set_named_button_led(
+            &mut buttons,
+            config,
+            &format!("g{index}"),
+            if selected { green } else { 0 },
+        )?;
+    }
+    hid.set_button_leds(&buttons)?;
+
+    let mut pads = [0u8; mk3_protocol::PAD_COUNT];
+    if have_state && let Some(track) = state.selected_track() {
+        for (slot, clip) in track.clips.iter().take(pads.len()).enumerate() {
+            pads[slot] = if clip.is_playing {
+                green
+            } else if clip.is_recording {
+                red
+            } else if clip.has_clip {
+                blue
+            } else {
+                0
+            };
+        }
+    }
+    hid.set_pad_leds(&[0u8; mk3_protocol::TOUCHSTRIP_LED_COUNT], &pads)?;
+    Ok(())
 }
 
 fn send_updates(display: &Mk3Display, id: DisplayId, canvas: &mut Canvas) -> Result<()> {
