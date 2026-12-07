@@ -40,6 +40,8 @@ impl AppState {
             Some("Starting Ableton bridge".to_string()),
         )));
         let ableton_tx = ableton_service::start(app.clone(), settings.clone(), status.clone());
+        let audio_status = Arc::new(Mutex::new(AudioState::starting(settings.audio_tap_port)));
+        let audio_service = AudioService::start(app.clone(), &settings, audio_status.clone());
         let live_status = Arc::new(Mutex::new(LiveSnapshot::stopped()));
         let midi_status = Arc::new(Mutex::new(MidiStatus::stopped(Some(
             "MIDI bridge inactive".to_string(),
@@ -51,6 +53,7 @@ impl AppState {
                 live.clone(),
                 ableton_tx.clone(),
                 status.clone(),
+                audio_status.clone(),
                 live_status.clone(),
             )
         } else {
@@ -67,8 +70,6 @@ impl AppState {
         } else {
             MidiService::idle()
         };
-        let audio_status = Arc::new(Mutex::new(AudioState::starting(settings.audio_tap_port)));
-        let audio_service = AudioService::start(app.clone(), &settings, audio_status.clone());
         Ok(Self {
             paths,
             settings: Mutex::new(settings),
@@ -165,6 +166,7 @@ impl AppState {
             live,
             commands,
             self.ableton_status.clone(),
+            self.audio_status.clone(),
             self.live_status.clone(),
         );
         let snapshot = self

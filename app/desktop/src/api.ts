@@ -130,6 +130,9 @@ const mockTracks = Array.from({ length: 12 }, (_, index) => ({
           is_recording: false,
           is_triggered: false,
         })),
+  output_meter_level: index === 0 ? 0.64 : 0.38,
+  output_meter_left: index === 0 ? 0.68 : 0.4,
+  output_meter_right: index === 0 ? 0.6 : 0.36,
 }));
 
 const mockAbletonState: AbletonState = {
@@ -200,6 +203,8 @@ const mockAudioStatus: AudioSnapshot = {
   range_lu: 6.2,
   sample_peak_dbfs: -1.4,
   true_peak_dbtp: -0.9,
+  spectrum_l: [0.2, 0.35, 0.5, 0.42, 0.3, 0.26, 0.2, 0.16, 0.12, 0.09, 0.06, 0.03],
+  spectrum_r: [0.18, 0.3, 0.45, 0.38, 0.28, 0.24, 0.18, 0.14, 0.1, 0.08, 0.05, 0.03],
   error: null,
 };
 

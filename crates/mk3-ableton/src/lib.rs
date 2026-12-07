@@ -64,6 +64,12 @@ pub struct TrackState {
     pub sends: Vec<f64>,
     #[serde(default)]
     pub clips: Vec<ClipState>,
+    #[serde(default)]
+    pub output_meter_level: f64,
+    #[serde(default)]
+    pub output_meter_left: f64,
+    #[serde(default)]
+    pub output_meter_right: f64,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]

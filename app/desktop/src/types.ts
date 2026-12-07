@@ -116,6 +116,9 @@ export interface TrackState {
   solo: boolean;
   sends: number[];
   clips: ClipState[];
+  output_meter_level: number;
+  output_meter_left: number;
+  output_meter_right: number;
 }
 
 export interface ParameterState {
@@ -172,6 +175,8 @@ export interface AudioSnapshot {
   range_lu: number;
   sample_peak_dbfs: number;
   true_peak_dbtp: number;
+  spectrum_l: number[];
+  spectrum_r: number[];
   error: string | null;
 }
 

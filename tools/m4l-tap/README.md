@@ -43,11 +43,14 @@ OSC/UDP to `127.0.0.1:57130`:
 /mk3/audio/lra   <float>
 /mk3/audio/peakDb <float>
 /mk3/audio/truePeakDb <float>
+/mk3/audio/specL0..11 <float>
+/mk3/audio/specR0..11 <float>
 ```
 
 Peak/RMS values are linear amplitude (`0.0..1.0+`; values above 1.0 indicate
 clipping). Loudness values are LUFS, range is LU, and peak values are dBFS/dBTP.
-The messages are sent at about 29 Hz.
+The messages are sent at about 29 Hz. The twelve spectrum bands are
+log-spaced from 60 Hz to 10 kHz and use RMS values per channel.
 
 ## Test
 

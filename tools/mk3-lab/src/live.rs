@@ -82,6 +82,7 @@ pub fn run(args: Args) -> Result<()> {
             font_bytes,
             stop: Arc::new(AtomicBool::new(false)),
             max_duration: args.seconds.map(Duration::from_secs),
+            audio_state: None,
             on_status: Some(printer),
         },
     )

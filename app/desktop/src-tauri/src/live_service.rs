@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow};
 use mk3_ableton::{AbletonCommand, AbletonState};
+use mk3_audio::AudioState;
 use mk3_live::{AbletonBridge, LiveConfig, LiveSnapshot, LiveStatusSink, RunOptions};
 use tauri::{AppHandle, Emitter};
 
@@ -66,6 +67,7 @@ impl LiveService {
         live: LiveConfig,
         ableton_commands: Sender<AbletonCommand>,
         ableton_status: Arc<Mutex<AbletonSnapshot>>,
+        audio_status: Arc<Mutex<AudioState>>,
         status: Arc<Mutex<LiveSnapshot>>,
     ) -> Self {
         let stop = Arc::new(AtomicBool::new(false));
@@ -116,6 +118,7 @@ impl LiveService {
                         font_bytes: font_bytes.clone(),
                         stop: thread_stop.clone(),
                         max_duration: None,
+                        audio_state: Some(audio_status.clone()),
                         on_status: Some(sink.clone()),
                     };
                     match mk3_live::run(bridge.clone(), live.clone(), options) {

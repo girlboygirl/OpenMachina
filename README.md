@@ -56,6 +56,12 @@ validation still requires the hardware session.
 - The shell can switch the MK3 between the Ableton live surface and a standalone
   MIDI bridge. MIDI mode uses the saved profile and a selectable output port;
   the two modes are mutually exclusive and share the same surface lock.
+- The MK3 mixer page now has per-track output meters above the encoder cards,
+  plus mixer-screen modes for loudness and spectrum. Metering screens refresh
+  at 30 fps by default.
+- The master tap also carries a twelve-band stereo spectrum; the live surface
+  draws left/right spectrum views when the Mixer button is pressed again while
+  already in Mixer mode.
 - MIDI mode can apply Live 12's project scale to the keyboard pads. The MK3
   Keyboard button toggles scale pad mode; Drum Racks and non-instrument tracks
   are excluded. The note stream is sent to the selected MIDI output, so a

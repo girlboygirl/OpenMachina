@@ -2318,6 +2318,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "mk3-ableton",
+ "mk3-audio",
  "mk3-display",
  "mk3-hardware",
  "mk3-midi",

@@ -8,12 +8,13 @@
 //!   `wheel_step`; the left/right arrows move by `arrow_step`.
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
 use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use mk3_ableton::{AbletonCommand, AbletonState, DeviceState, ParameterState};
+use mk3_audio::AudioState;
 use mk3_display::Canvas;
 use mk3_hardware::{DeviceEvent, Mk3Display, Mk3Hid, Mk3Lock};
 use mk3_midi::{ControlTracker, InputEvent};
@@ -44,6 +45,8 @@ const SEND_STEP: f64 = 0.001;
 const PARAMETER_STEP: f64 = 0.002;
 const FLUSH_INTERVAL: Duration = Duration::from_millis(100);
 const STATUS_INTERVAL: Duration = Duration::from_millis(500);
+const METER_FPS: u32 = 30;
+const METER_FPS_CAP: u32 = 60;
 const ENCODER_CELLS: usize = 8;
 const PAGE_LED_DIM: u8 = 4;
 const NAV_LED_DIM: u8 = 3;
@@ -56,6 +59,7 @@ pub struct RunOptions {
     pub font_bytes: Option<Vec<u8>>,
     pub stop: Arc<std::sync::atomic::AtomicBool>,
     pub max_duration: Option<Duration>,
+    pub audio_state: Option<Arc<Mutex<AudioState>>>,
     pub on_status: Option<LiveStatusSink>,
 }
 
@@ -67,13 +71,32 @@ impl Default for RunOptions {
             font_bytes: None,
             stop: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             max_duration: None,
+            audio_state: None,
             on_status: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MixerScreen {
+    Tracks,
+    Levels,
+    Spectrum,
+}
+
+impl MixerScreen {
+    fn next(self) -> Self {
+        match self {
+            Self::Tracks => Self::Levels,
+            Self::Levels => Self::Spectrum,
+            Self::Spectrum => Self::Tracks,
         }
     }
 }
 
 struct ViewState {
     page: LivePageKind,
+    mixer_screen: MixerScreen,
     device: usize,
     bank_start: usize,
     focus: usize,
@@ -83,6 +106,7 @@ impl ViewState {
     fn new(live: &LiveConfig) -> Self {
         Self {
             page: live.default_kind(),
+            mixer_screen: MixerScreen::Tracks,
             device: 0,
             bank_start: 0,
             focus: 0,
@@ -99,6 +123,9 @@ impl ViewState {
     fn enter(&mut self, page: LivePageKind, live: &LiveConfig, state: &AbletonState) {
         if live.has_page(page) {
             self.page = page;
+            if page == LivePageKind::Mixer {
+                self.mixer_screen = MixerScreen::Tracks;
+            }
             self.sync_to_track(state.selected_track, live.mixer_bank_size);
         }
     }
@@ -175,7 +202,6 @@ pub fn run(bridge: Arc<dyn AbletonBridge>, live: LiveConfig, options: RunOptions
     let mut last_flush = Instant::now();
     let mut tracker = ControlTracker::new();
     let mut last_render = Instant::now() - Duration::from_secs(1);
-    let render_period = Duration::from_secs_f32(1.0 / options.fps.max(1) as f32);
     let started = Instant::now();
     let mut last_status = Instant::now() - STATUS_INTERVAL;
     let mut fatal_error: Option<anyhow::Error> = None;
@@ -291,9 +317,27 @@ pub fn run(bridge: Arc<dyn AbletonBridge>, live: LiveConfig, options: RunOptions
             last_flush = Instant::now();
         }
 
+        let render_fps = if view.page == LivePageKind::Mixer {
+            options.fps.clamp(METER_FPS, METER_FPS_CAP)
+        } else {
+            options.fps.max(1)
+        };
+        let render_period = Duration::from_secs_f32(1.0 / render_fps as f32);
         if last_render.elapsed() >= render_period {
             last_render = Instant::now();
-            draw_state(&mut left, &mut right, &state, &view, have_state, &live);
+            let audio = options
+                .audio_state
+                .as_ref()
+                .and_then(|audio| audio.lock().ok().map(|guard| guard.clone()));
+            draw_state(
+                &mut left,
+                &mut right,
+                &state,
+                &view,
+                have_state,
+                &live,
+                audio.as_ref(),
+            );
             if let Some(active) = display.as_ref() {
                 let result = send_updates(active, DisplayId::Left, &mut left)
                     .and_then(|_| send_updates(active, DisplayId::Right, &mut right));
@@ -388,7 +432,11 @@ fn handle_input(
         InputEvent::Button { name, pressed } if pressed => {
             if name == "mixer" {
                 pending.clear();
-                view.enter(LivePageKind::Mixer, live, state);
+                if view.page == LivePageKind::Mixer {
+                    view.mixer_screen = view.mixer_screen.next();
+                } else {
+                    view.enter(LivePageKind::Mixer, live, state);
+                }
             } else if name == "plugin" {
                 pending.clear();
                 view.enter(LivePageKind::Device, live, state);
@@ -897,6 +945,7 @@ fn draw_state(
     view: &ViewState,
     have_state: bool,
     live: &LiveConfig,
+    audio: Option<&AudioState>,
 ) {
     left.clear(BG);
     right.clear(BG);
@@ -942,7 +991,17 @@ fn draw_state(
     match view.page {
         LivePageKind::Channel => draw_channel_main(left, right, state),
         LivePageKind::Device => draw_device_main(left, right, state, view.device),
-        LivePageKind::Mixer => draw_mixer_main(left, right, state, view, live),
+        LivePageKind::Mixer => match view.mixer_screen {
+            MixerScreen::Tracks => draw_mixer_tracks(left, right, state, view, live),
+            MixerScreen::Levels => {
+                draw_loudness_screen(left, audio);
+                draw_spectrum_screen(right, "SPECTRUM", audio, None);
+            }
+            MixerScreen::Spectrum => {
+                draw_spectrum_screen(left, "SPECTRUM L", audio, Some(true));
+                draw_spectrum_screen(right, "SPECTRUM R", audio, Some(false));
+            }
+        },
     }
 }
 
@@ -1196,59 +1255,167 @@ fn draw_device_main(
     }
 }
 
-fn draw_mixer_main(
+fn draw_mixer_tracks(
     left: &mut Canvas,
     right: &mut Canvas,
     state: &AbletonState,
     view: &ViewState,
     live: &LiveConfig,
 ) {
-    draw_track_volume_column(left, state, view, 0, live.mixer_bank_size);
-    draw_track_volume_column(right, state, view, 4, live.mixer_bank_size);
-    left.draw_text(
-        &format!(
-            "wheel +/-{}   arrows +/-{}",
-            live.wheel_step, live.arrow_step
-        ),
-        14,
-        184,
-        1,
-        GRAY,
-    );
+    draw_meter_column(left, state, view, 0, live.mixer_bank_size);
+    draw_meter_column(right, state, view, 4, live.mixer_bank_size);
 }
 
-fn draw_track_volume_column(
+fn draw_meter_column(
     canvas: &mut Canvas,
     state: &AbletonState,
     view: &ViewState,
     start: usize,
     bank_size: usize,
 ) {
-    for row in 0..4 {
-        let slot = start + row;
+    for column in 0..4 {
+        let slot = start + column;
         if slot >= bank_size {
             continue;
         }
         let track_index = view.bank_start + slot;
-        let y = 56 + row as i32 * 34;
-        if let Some(track) = state.tracks.get(track_index) {
-            let focused = track_index == view.focus;
-            canvas.draw_text(
-                &format!("{:>2} {}", track_index + 1, truncate(&track.name, 20)),
-                14,
-                y,
-                1,
-                if focused { WHITE } else { GRAY },
-            );
-            canvas.fill_rect(14, y + 12, 330, 12, DIM);
-            canvas.fill_rect(
-                14,
-                y + 12,
-                (330.0 * track.volume as f32) as i32,
-                12,
-                if focused { YELLOW } else { GREEN },
-            );
+        let Some(track) = state.tracks.get(track_index) else {
+            continue;
+        };
+        let x = 4 + column as i32 * 118;
+        let focused = track_index == view.focus;
+        canvas.draw_text(
+            &format!("{:>2} {}", track_index + 1, truncate(&track.name, 16)),
+            x + 4,
+            54,
+            1,
+            if focused { WHITE } else { GRAY },
+        );
+        if focused {
+            canvas.fill_rect(x + 4, 70, 104, 1, YELLOW);
         }
+        draw_vertical_meter(canvas, x + 10, 76, 40, 100, track.output_meter_left as f32);
+        draw_vertical_meter(canvas, x + 62, 76, 40, 100, track.output_meter_right as f32);
+        canvas.draw_text("L", x + 10, 178, 1, DIM);
+        canvas.draw_text("R", x + 62, 178, 1, DIM);
+    }
+}
+
+fn draw_vertical_meter(canvas: &mut Canvas, x: i32, y: i32, width: i32, height: i32, level: f32) {
+    canvas.fill_rect(x, y, width, height, PANEL);
+    let level = level.clamp(0.0, 1.0);
+    let filled = (height as f32 * level) as i32;
+    let color = if level >= 0.95 {
+        RED
+    } else if level >= 0.8 {
+        YELLOW
+    } else {
+        GREEN
+    };
+    canvas.fill_rect(x, y + height - filled, width, filled, color);
+    canvas.fill_rect(x - 1, y - 1, width + 2, 1, BORDER);
+    canvas.fill_rect(x - 1, y + height, width + 2, 1, BORDER);
+}
+
+fn draw_loudness_screen(canvas: &mut Canvas, audio: Option<&AudioState>) {
+    canvas.draw_text("LOUDNESS", 16, 12, 3, WHITE);
+    let Some(audio) = audio else {
+        canvas.draw_text("NO AUDIO LINK", 40, 120, 2, YELLOW);
+        return;
+    };
+    let tap = &audio.tap;
+    if !tap.listening || tap.stale {
+        canvas.draw_text("WAITING FOR MASTER TAP", 30, 120, 2, YELLOW);
+        return;
+    }
+
+    let rows = [
+        (
+            "MOMENTARY",
+            format!("{:>6.1} LUFS", tap.momentary_lufs),
+            WHITE,
+        ),
+        (
+            "SHORT TERM",
+            format!("{:>6.1} LUFS", tap.short_term_lufs),
+            WHITE,
+        ),
+        (
+            "INTEGRATED",
+            format!("{:>6.1} LUFS", tap.integrated_lufs),
+            WHITE,
+        ),
+        ("RANGE", format!("{:>6.1} LU", tap.range_lu), GRAY),
+        (
+            "TRUE PEAK",
+            format!("{:>6.1} dBTP", tap.true_peak_dbtp),
+            if tap.true_peak_dbtp >= -1.0 {
+                RED
+            } else if tap.true_peak_dbtp >= -3.0 {
+                YELLOW
+            } else {
+                GREEN
+            },
+        ),
+    ];
+    for (index, (label, value, color)) in rows.iter().enumerate() {
+        let y = 58 + index as i32 * 38;
+        canvas.draw_text(label, 18, y, 1, GRAY);
+        canvas.draw_text(value, 170, y - 4, 2, *color);
+    }
+}
+
+fn draw_spectrum_screen(
+    canvas: &mut Canvas,
+    title: &str,
+    audio: Option<&AudioState>,
+    channel: Option<bool>,
+) {
+    canvas.draw_text(title, 16, 12, 3, WHITE);
+    canvas.fill_rect(24, 214, 432, 1, BORDER);
+    canvas.fill_rect(24, 74, 1, 140, BORDER);
+
+    let Some(audio) = audio else {
+        canvas.draw_text("NO AUDIO LINK", 40, 132, 2, YELLOW);
+        return;
+    };
+    if !audio.tap.listening || audio.tap.stale {
+        canvas.draw_text("WAITING FOR MASTER TAP", 30, 132, 2, YELLOW);
+        return;
+    }
+
+    let bands = &audio.tap.spectrum_l;
+    let count = bands.len().min(audio.tap.spectrum_r.len());
+    if count == 0 {
+        canvas.draw_text("SPECTRUM FEED PENDING", 58, 132, 2, YELLOW);
+        return;
+    }
+    let bar_width = (432 / count as i32 - 2).max(4);
+    let labels = [(0, "60"), (3, "250"), (6, "1k"), (9, "4k"), (11, "10k")];
+    for index in 0..count {
+        let value = match channel {
+            Some(true) => audio.tap.spectrum_l[index],
+            Some(false) => audio.tap.spectrum_r[index],
+            None => (audio.tap.spectrum_l[index] + audio.tap.spectrum_r[index]) * 0.5,
+        };
+        let level_db = if value <= 1.0e-6 {
+            -120.0
+        } else {
+            20.0 * value.log10()
+        };
+        let normalized = ((level_db + 60.0) / 60.0).clamp(0.0, 1.0);
+        let height = (140.0 * normalized) as i32;
+        let x = 24 + index as i32 * (bar_width + 2);
+        canvas.fill_rect(x, 214 - height, bar_width, height, CYAN);
+        canvas.fill_rect(x, 214 - height, bar_width, 1, WHITE);
+    }
+    for (index, label) in labels {
+        if index >= count {
+            continue;
+        }
+        let x = 24 + index as i32 * (bar_width + 2);
+        canvas.fill_rect(x, 214, 1, 5, DIM);
+        canvas.draw_text(label, x, 224, 1, DIM);
     }
 }
 
@@ -1292,5 +1459,50 @@ fn truncate(value: &str, max: usize) -> String {
         value.to_string()
     } else {
         value.chars().take(max).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mk3_audio::SystemSnapshot;
+
+    fn test_audio() -> AudioState {
+        let mut tap = mk3_audio::AudioSnapshot::listening(57130);
+        tap.stale = false;
+        tap.momentary_lufs = -14.0;
+        tap.short_term_lufs = -15.0;
+        tap.integrated_lufs = -16.0;
+        tap.range_lu = 6.0;
+        tap.true_peak_dbtp = -1.0;
+        tap.spectrum_l = [0.4; 12];
+        tap.spectrum_r = [0.3; 12];
+        AudioState {
+            tap,
+            system: SystemSnapshot::disconnected(None),
+        }
+    }
+
+    #[test]
+    fn mixer_screens_cycle() {
+        assert_eq!(MixerScreen::Tracks.next(), MixerScreen::Levels);
+        assert_eq!(MixerScreen::Levels.next(), MixerScreen::Spectrum);
+        assert_eq!(MixerScreen::Spectrum.next(), MixerScreen::Tracks);
+    }
+
+    #[test]
+    fn metering_views_draw() {
+        let audio = test_audio();
+        let mut canvas = Canvas::mk3();
+        draw_loudness_screen(&mut canvas, Some(&audio));
+        assert!(canvas.pixels().iter().any(|pixel| *pixel != BG));
+
+        let mut canvas = Canvas::mk3();
+        draw_spectrum_screen(&mut canvas, "SPECTRUM L", Some(&audio), Some(true));
+        assert!(canvas.pixels().iter().any(|pixel| *pixel != BG));
+
+        let mut canvas = Canvas::mk3();
+        draw_spectrum_screen(&mut canvas, "SPECTRUM R", Some(&audio), Some(false));
+        assert!(canvas.pixels().iter().any(|pixel| *pixel != BG));
     }
 }

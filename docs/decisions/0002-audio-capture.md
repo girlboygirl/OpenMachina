@@ -175,6 +175,10 @@ parallel. The Rust audio service parses these OSC values and the Audio page
 shows them alongside peak/RMS. This avoids a separate sample-capture path for
 loudness while keeping native MK3 ASIO.
 
+The same tap now carries twelve log-spaced RMS spectrum bands per channel
+(60 Hz to 10 kHz), generated with `svf~` band-pass filters and `average~` RMS
+windows. The live surface uses these bands for the mixer spectrum screens.
+
 ## Test assets
 
 - FlexASIO config: `C:\Users\Administrator\FlexASIO.toml`

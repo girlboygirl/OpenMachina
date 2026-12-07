@@ -15,6 +15,8 @@ Output messages (30 Hz):
     /mk3/audio/lra   <float>     loudness range in LU
     /mk3/audio/peakDb <float>    sample peak in dBFS
     /mk3/audio/truePeakDb <float> true peak in dBTP
+    /mk3/audio/specL0..11 <float>  twelve log-spaced left RMS bands (60 Hz-10 kHz)
+    /mk3/audio/specR0..11 <float>  twelve log-spaced right RMS bands (60 Hz-10 kHz)
 """
 
 from __future__ import annotations
@@ -53,6 +55,34 @@ def build(output: Path) -> None:
         prepend = p.add_textbox(f"prepend {address}")
         p.add_line(loudness, prepend, outlet=index, inlet=0)
         p.add_line(prepend, udpsend, outlet=0, inlet=0)
+
+    spectrum_bands = [
+        60.0,
+        95.5,
+        152.1,
+        242.2,
+        385.6,
+        613.9,
+        977.4,
+        1556.2,
+        2477.7,
+        3944.8,
+        6280.8,
+        10000.0,
+    ]
+    spectrum_clock = p.add_textbox("metro 33")
+    for channel, suffix in enumerate(("L", "R")):
+        for band, frequency in enumerate(spectrum_bands):
+            svf = p.add_textbox(f"svf~ {frequency:.1f} 0.5")
+            p.add_line(plugin, svf, outlet=channel, inlet=0)
+            average = p.add_textbox("average~ 1024 rms")
+            p.add_line(svf, average, outlet=2, inlet=0)
+            snapshot = p.add_textbox("snapshot~")
+            p.add_line(average, snapshot, outlet=0, inlet=0)
+            p.add_line(spectrum_clock, snapshot, outlet=0, inlet=0)
+            prepend = p.add_textbox(f"prepend /mk3/audio/spec{suffix}{band}")
+            p.add_line(snapshot, prepend, outlet=0, inlet=0)
+            p.add_line(prepend, udpsend, outlet=0, inlet=0)
 
     for channel, suffix in enumerate(("L", "R")):
         peak = p.add_textbox("peakamp~ 33")

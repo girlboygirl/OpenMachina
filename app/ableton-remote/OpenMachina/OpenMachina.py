@@ -357,6 +357,9 @@ class OpenMachina(ControlSurface):
             "solo": bool(track.solo),
             "sends": sends,
             "clips": clips,
+            "output_meter_level": float(getattr(track, "output_meter_level", 0.0)),
+            "output_meter_left": float(getattr(track, "output_meter_left", 0.0)),
+            "output_meter_right": float(getattr(track, "output_meter_right", 0.0)),
         }
 
     def _device_state(self, device):

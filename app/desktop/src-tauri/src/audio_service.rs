@@ -41,7 +41,7 @@ impl AudioService {
                 let mut last_tap_attempt = Instant::now() - Duration::from_secs(10);
                 #[cfg(windows)]
                 let mut last_system_attempt = Instant::now() - Duration::from_secs(10);
-                let mut last_publish = Instant::now() - Duration::from_secs(1);
+                let mut last_emit = Instant::now() - Duration::from_secs(1);
 
                 while !thread_stop.load(Ordering::Relaxed) {
                     if tap.is_none() && last_tap_attempt.elapsed() >= Duration::from_secs(2) {
@@ -50,7 +50,7 @@ impl AudioService {
                             Ok(new_tap) => {
                                 tap = Some(new_tap);
                                 tap_snapshot = AudioSnapshot::listening(port);
-                                last_publish = Instant::now();
+                                last_emit = Instant::now();
                             }
                             Err(error) => {
                                 tap_snapshot =
@@ -67,7 +67,7 @@ impl AudioService {
                                 system_snapshot =
                                     SystemSnapshot::listening(new_meter.name().to_string());
                                 system = Some(new_meter);
-                                last_publish = Instant::now();
+                                last_emit = Instant::now();
                             }
                             Err(error) => {
                                 system_snapshot =
@@ -95,16 +95,16 @@ impl AudioService {
                         }
                     }
 
-                    if last_publish.elapsed() >= Duration::from_millis(100) {
-                        publish(
-                            &app,
-                            &status,
-                            AudioState {
-                                tap: tap_snapshot.clone(),
-                                system: system_snapshot.clone(),
-                            },
-                        );
-                        last_publish = Instant::now();
+                    let snapshot = AudioState {
+                        tap: tap_snapshot.clone(),
+                        system: system_snapshot.clone(),
+                    };
+                    if let Ok(mut guard) = status.lock() {
+                        *guard = snapshot.clone();
+                    }
+                    if last_emit.elapsed() >= Duration::from_millis(100) {
+                        let _ = app.emit("audio-levels", &snapshot);
+                        last_emit = Instant::now();
                     }
 
                     thread::sleep(Duration::from_millis(20));
@@ -130,11 +130,4 @@ impl Drop for AudioService {
     fn drop(&mut self) {
         self.stop();
     }
-}
-
-pub fn publish(app: &AppHandle, status: &Arc<Mutex<AudioState>>, snapshot: AudioState) {
-    if let Ok(mut guard) = status.lock() {
-        *guard = snapshot.clone();
-    }
-    let _ = app.emit("audio-levels", &snapshot);
 }

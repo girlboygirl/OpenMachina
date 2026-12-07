@@ -389,6 +389,11 @@ Status as of 2026-12-07.
 - The display renderer accepts a custom `.ttf`/`.otf` path from settings and
   validates it before starting the live surface. Embedded IBM Plex Mono remains
   the default.
+- Mixer view now uses Ableton track output meters above the encoder cards and
+  cycles through Tracks, Loudness and Spectrum screens with the Mixer button.
+  Metering screens run at up to 30 fps (up to 60 fps if configured).
+- The master tap now provides twelve log-spaced stereo spectrum bands
+  (60 Hz-10 kHz) in addition to peak/RMS, EBU R128 loudness and true peak.
 - The native shell was launched with the in-process live surface: it acquired
   the MK3, applied the saved layout, received Ableton state, restarted after a
   page-name change, and stopped/started cleanly. Physical-control and display

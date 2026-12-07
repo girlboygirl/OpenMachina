@@ -15,6 +15,7 @@ use anyhow::{Context, Result};
 use serde::Serialize;
 
 pub const STALE_AFTER: Duration = Duration::from_secs(2);
+pub const SPECTRUM_BANDS: usize = 12;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
 pub struct AudioLevels {
@@ -68,6 +69,50 @@ impl Loudness {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Spectrum {
+    pub left: [f32; SPECTRUM_BANDS],
+    pub right: [f32; SPECTRUM_BANDS],
+}
+
+impl Default for Spectrum {
+    fn default() -> Self {
+        Self {
+            left: [0.0; SPECTRUM_BANDS],
+            right: [0.0; SPECTRUM_BANDS],
+        }
+    }
+}
+
+impl Spectrum {
+    pub fn apply(&mut self, message: &osc::OscMessage) -> bool {
+        let Some(value) = message.floats.first().copied() else {
+            return false;
+        };
+        if !value.is_finite() {
+            return false;
+        }
+        let Some(index) = message
+            .address
+            .strip_prefix("/mk3/audio/spec")
+            .and_then(|rest| rest.get(1..))
+            .and_then(|index| index.parse::<usize>().ok())
+            .filter(|index| *index < SPECTRUM_BANDS)
+        else {
+            return false;
+        };
+        let value = value.clamp(0.0, 1.0);
+        if message.address.starts_with("/mk3/audio/specL") {
+            self.left[index] = value;
+        } else if message.address.starts_with("/mk3/audio/specR") {
+            self.right[index] = value;
+        } else {
+            return false;
+        }
+        true
+    }
+}
+
 impl AudioLevels {
     pub fn apply(&mut self, message: &osc::OscMessage) -> bool {
         let Some(value) = message.floats.first().copied() else {
@@ -92,6 +137,7 @@ impl AudioLevels {
 pub struct AudioUpdate {
     pub levels: AudioLevels,
     pub loudness: Loudness,
+    pub spectrum: Spectrum,
     pub stale: bool,
     pub packets: u64,
     pub received: bool,
@@ -115,6 +161,8 @@ impl AudioUpdate {
             range_lu: self.loudness.range_lu,
             sample_peak_dbfs: self.loudness.sample_peak_dbfs,
             true_peak_dbtp: self.loudness.true_peak_dbtp,
+            spectrum_l: self.spectrum.left,
+            spectrum_r: self.spectrum.right,
             error: self.error.clone(),
         }
     }
@@ -136,6 +184,8 @@ pub struct AudioSnapshot {
     pub range_lu: f32,
     pub sample_peak_dbfs: f32,
     pub true_peak_dbtp: f32,
+    pub spectrum_l: [f32; SPECTRUM_BANDS],
+    pub spectrum_r: [f32; SPECTRUM_BANDS],
     pub error: Option<String>,
 }
 
@@ -205,6 +255,8 @@ impl AudioSnapshot {
             range_lu: 0.0,
             sample_peak_dbfs: -120.0,
             true_peak_dbtp: -120.0,
+            spectrum_l: [0.0; SPECTRUM_BANDS],
+            spectrum_r: [0.0; SPECTRUM_BANDS],
             error: None,
         }
     }
@@ -225,6 +277,8 @@ impl AudioSnapshot {
             range_lu: 0.0,
             sample_peak_dbfs: -120.0,
             true_peak_dbtp: -120.0,
+            spectrum_l: [0.0; SPECTRUM_BANDS],
+            spectrum_r: [0.0; SPECTRUM_BANDS],
             error,
         }
     }
@@ -234,6 +288,7 @@ pub struct AudioTap {
     socket: UdpSocket,
     levels: AudioLevels,
     loudness: Loudness,
+    spectrum: Spectrum,
     last_packet: Option<Instant>,
     packets: u64,
     buffer: [u8; 2048],
@@ -250,6 +305,7 @@ impl AudioTap {
             socket,
             levels: AudioLevels::default(),
             loudness: Loudness::default(),
+            spectrum: Spectrum::default(),
             last_packet: None,
             packets: 0,
             buffer: [0u8; 2048],
@@ -285,6 +341,7 @@ impl AudioTap {
         AudioUpdate {
             levels: self.levels,
             loudness: self.loudness,
+            spectrum: self.spectrum,
             stale,
             packets: self.packets,
             received,
@@ -350,6 +407,25 @@ mod tests {
         assert!(!loudness.apply(&osc::OscMessage {
             address: "/mk3/audio/lufsM".to_string(),
             floats: vec![f32::NAN],
+        }));
+    }
+
+    #[test]
+    fn applies_spectrum_bands() {
+        let mut spectrum = Spectrum::default();
+        assert!(spectrum.apply(&osc::OscMessage {
+            address: "/mk3/audio/specL3".to_string(),
+            floats: vec![0.4],
+        }));
+        assert!((spectrum.left[3] - 0.4).abs() < 0.001);
+        assert!(spectrum.apply(&osc::OscMessage {
+            address: "/mk3/audio/specR11".to_string(),
+            floats: vec![0.8],
+        }));
+        assert!((spectrum.right[11] - 0.8).abs() < 0.001);
+        assert!(!spectrum.apply(&osc::OscMessage {
+            address: "/mk3/audio/specR12".to_string(),
+            floats: vec![0.5],
         }));
     }
 
