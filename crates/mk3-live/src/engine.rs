@@ -48,8 +48,8 @@ const STATUS_INTERVAL: Duration = Duration::from_millis(500);
 // Metering screens render at 60 fps now that track meters arrive at ~60 Hz.
 const METER_FPS: u32 = 60;
 const ENCODER_CELLS: usize = 8;
-const PAGE_LED_DIM: u8 = 4;
-const NAV_LED_DIM: u8 = 3;
+const PAGE_LED_DIM: u8 = 3;
+const NAV_LED_DIM: u8 = 2;
 const SELECTION_HOLD: Duration = Duration::from_millis(500);
 
 /// Live mixer-volume fader positions for -70 dB through +6 dB in 1 dB steps.
@@ -391,7 +391,9 @@ pub fn run(bridge: Arc<dyn AbletonBridge>, live: LiveConfig, options: RunOptions
                     display = None;
                 }
             }
-            if leds_ok && let Err(error) = update_leds(&hid, &config, &state, have_state, &view) {
+            if leds_ok
+                && let Err(error) = update_leds(&hid, &config, &state, have_state, &view, &live)
+            {
                 last_error = Some(format!("LED update failed: {error:#}"));
                 leds_ok = false;
             }
@@ -420,6 +422,7 @@ pub fn run(bridge: Arc<dyn AbletonBridge>, live: LiveConfig, options: RunOptions
         &AbletonState::default(),
         false,
         &ViewState::new(&live),
+        &live,
     );
     if let Some(sink) = &options.on_status {
         let mut snapshot = LiveSnapshot::stopped();
@@ -842,12 +845,11 @@ fn update_leds(
     state: &AbletonState,
     have_state: bool,
     view: &ViewState,
+    live: &LiveConfig,
 ) -> Result<()> {
-    let green = config.nearest_palette_index(ColorRgb::new(
-        palette::GOOD.0,
-        palette::GOOD.1,
-        palette::GOOD.2,
-    ));
+    let buttons = build_button_leds(config, state, have_state, view, live)?;
+    hid.set_button_leds(&buttons)?;
+
     let red = config.nearest_palette_index(ColorRgb::new(
         palette::BAD.0,
         palette::BAD.1,
@@ -858,9 +860,46 @@ fn update_leds(
         palette::ACCENT.1,
         palette::ACCENT.2,
     ));
+    let green = config.nearest_palette_index(ColorRgb::new(
+        palette::GOOD.0,
+        palette::GOOD.1,
+        palette::GOOD.2,
+    ));
+
+    let mut pads = [0u8; mk3_protocol::PAD_COUNT];
+    if have_state && let Some(track) = state.selected_track() {
+        for (slot, clip) in track.clips.iter().take(pads.len()).enumerate() {
+            pads[slot] = if clip.is_playing {
+                green
+            } else if clip.is_recording {
+                red
+            } else if clip.has_clip {
+                amber
+            } else {
+                0
+            };
+        }
+    }
+    hid.set_pad_leds(&[0u8; mk3_protocol::TOUCHSTRIP_LED_COUNT], &pads)?;
+    Ok(())
+}
+
+fn build_button_leds(
+    config: &ControllerConfig,
+    state: &AbletonState,
+    have_state: bool,
+    view: &ViewState,
+    live: &LiveConfig,
+) -> Result<[u8; mk3_protocol::BUTTON_LED_SLOTS]> {
+    let green = config.nearest_palette_index(ColorRgb::new(
+        palette::GOOD.0,
+        palette::GOOD.1,
+        palette::GOOD.2,
+    ));
+    let green_dim = config.nearest_palette_index(ColorRgb::new(0, 40, 0));
     let mut buttons = blank_button_leds();
 
-    // Navigation buttons: dim when available, bright for the active page.
+    // Page buttons stay dimly visible while another page is active.
     // Slot 4 is the physical Mixer LED; slot 2 is Plugin, slot 1 is Channel.
     let page_mixer = if view.page == LivePageKind::Mixer {
         63
@@ -882,109 +921,158 @@ fn update_leds(
     set_led_slot(&mut buttons, 1, if have_state { page_channel } else { 0 });
 
     let device_count = state.devices.len();
-    set_led_slot(
+    set_named_button_led(
         &mut buttons,
-        13,
-        if have_state && device_count > 1 {
+        config,
+        "d1",
+        if have_state && view.device > 0 {
             NAV_LED_DIM
         } else {
             0
         },
-    );
-    set_led_slot(
+    )?;
+    set_named_button_led(
         &mut buttons,
-        14,
-        if have_state && device_count > 1 {
+        config,
+        "d2",
+        if have_state && view.device + 1 < device_count {
             NAV_LED_DIM
         } else {
             0
         },
-    );
-    set_led_slot(
+    )?;
+    set_named_button_led(
         &mut buttons,
-        20,
+        config,
+        "d8",
         if have_state && device_count > 0 {
             NAV_LED_DIM
         } else {
             0
         },
-    );
+    )?;
+
+    let (can_move_left, can_move_right) = if view.page == LivePageKind::Mixer {
+        let max_bank =
+            state.tracks.len().saturating_sub(1) / live.mixer_bank_size * live.mixer_bank_size;
+        (view.bank_start > 0, view.bank_start < max_bank)
+    } else {
+        (
+            have_state && state.selected_track > 0,
+            have_state
+                && !state.tracks.is_empty()
+                && (state.selected_track + 1).max(0) < state.tracks.len() as i32,
+        )
+    };
+    set_named_button_led(
+        &mut buttons,
+        config,
+        "arrowLeft",
+        if can_move_left { NAV_LED_DIM } else { 0 },
+    )?;
+    set_named_button_led(
+        &mut buttons,
+        config,
+        "arrowRight",
+        if can_move_right { NAV_LED_DIM } else { 0 },
+    )?;
 
     set_named_button_led(
         &mut buttons,
         config,
         "play",
-        if have_state && state.playing { 63 } else { 0 },
+        if !have_state {
+            0
+        } else if state.playing {
+            63
+        } else {
+            PAGE_LED_DIM
+        },
     )?;
     set_named_button_led(
         &mut buttons,
         config,
         "stop",
-        if have_state && !state.playing { 63 } else { 0 },
+        if !have_state {
+            0
+        } else if !state.playing {
+            63
+        } else {
+            PAGE_LED_DIM
+        },
     )?;
     set_named_button_led(
         &mut buttons,
         config,
         "recCountIn",
-        if have_state && state.recording { 63 } else { 0 },
+        if !have_state {
+            0
+        } else if state.recording {
+            63
+        } else {
+            PAGE_LED_DIM
+        },
     )?;
+
+    let selected_track = if have_state {
+        state.selected_track()
+    } else {
+        None
+    };
+    let has_selected_track = selected_track.is_some();
+    let muted = selected_track.map(|track| track.mute).unwrap_or(false);
+    let soloed = selected_track.map(|track| track.solo).unwrap_or(false);
     set_named_button_led(
         &mut buttons,
         config,
         "muteChoke",
-        if have_state
-            && state
-                .selected_track()
-                .map(|track| track.mute)
-                .unwrap_or(false)
-        {
+        if !has_selected_track {
+            0
+        } else if muted {
             63
         } else {
-            0
+            PAGE_LED_DIM
         },
     )?;
     set_named_button_led(
         &mut buttons,
         config,
         "solo",
-        if have_state
-            && state
-                .selected_track()
-                .map(|track| track.solo)
-                .unwrap_or(false)
-        {
+        if !has_selected_track {
+            0
+        } else if soloed {
             63
         } else {
-            0
+            PAGE_LED_DIM
         },
     )?;
-    for index in 1..=8 {
-        let selected = have_state && state.selected_track == index - 1;
-        set_named_button_led(
-            &mut buttons,
-            config,
-            &format!("g{index}"),
-            if selected { green } else { 0 },
-        )?;
-    }
-    hid.set_button_leds(&buttons)?;
 
-    let mut pads = [0u8; mk3_protocol::PAD_COUNT];
-    if have_state && let Some(track) = state.selected_track() {
-        for (slot, clip) in track.clips.iter().take(pads.len()).enumerate() {
-            pads[slot] = if clip.is_playing {
-                green
-            } else if clip.is_recording {
-                red
-            } else if clip.has_clip {
-                amber
-            } else {
-                0
-            };
-        }
+    for index in 1..=8usize {
+        let track_index = if view.page == LivePageKind::Mixer {
+            view.bank_start + index - 1
+        } else {
+            index - 1
+        };
+        let available = have_state && track_index < state.tracks.len();
+        let selected = available && state.selected_track == track_index as i32;
+        let value = if selected {
+            green
+        } else if available {
+            green_dim
+        } else {
+            0
+        };
+        set_named_button_led(&mut buttons, config, &format!("g{index}"), value)?;
     }
-    hid.set_pad_leds(&[0u8; mk3_protocol::TOUCHSTRIP_LED_COUNT], &pads)?;
-    Ok(())
+
+    set_named_button_led(
+        &mut buttons,
+        config,
+        "scene",
+        if have_state { PAGE_LED_DIM } else { 0 },
+    )?;
+
+    Ok(buttons)
 }
 
 fn send_updates(display: &Mk3Display, id: DisplayId, canvas: &mut Canvas) -> Result<()> {
@@ -1857,6 +1945,117 @@ mod tests {
         assert_eq!(state.selected_track, 1);
         assert_eq!(view.focus, 1);
         assert_eq!(view.selection_hold.map(|hold| hold.track), Some(1));
+    }
+
+    #[test]
+    fn button_leds_show_functional_dim_state() {
+        let config = ControllerConfig::load_embedded().unwrap();
+        let live = LiveConfig::default();
+        let mut view = ViewState::new(&live);
+        view.page = LivePageKind::Channel;
+        let state = AbletonState {
+            selected_track: 1,
+            playing: false,
+            tracks: vec![
+                mk3_ableton::TrackState::default(),
+                mk3_ableton::TrackState {
+                    mute: true,
+                    ..mk3_ableton::TrackState::default()
+                },
+                mk3_ableton::TrackState::default(),
+            ],
+            ..AbletonState::default()
+        };
+
+        let buttons = build_button_leds(&config, &state, true, &view, &live).unwrap();
+        assert_eq!(buttons[0], 63); // Channel page active
+        assert_eq!(buttons[1], PAGE_LED_DIM); // Plugin available
+        assert_eq!(buttons[3], PAGE_LED_DIM); // Mixer available
+        assert_eq!(led_value(&buttons, &config, "play"), PAGE_LED_DIM);
+        assert_eq!(led_value(&buttons, &config, "stop"), 63);
+        assert_eq!(led_value(&buttons, &config, "recCountIn"), PAGE_LED_DIM);
+        assert_eq!(led_value(&buttons, &config, "muteChoke"), 63);
+        assert_eq!(led_value(&buttons, &config, "solo"), PAGE_LED_DIM);
+        assert_eq!(led_value(&buttons, &config, "scene"), PAGE_LED_DIM);
+        assert_eq!(led_value(&buttons, &config, "arrowLeft"), NAV_LED_DIM);
+        assert_eq!(led_value(&buttons, &config, "arrowRight"), NAV_LED_DIM);
+
+        let selected_group = led_value(&buttons, &config, "g2");
+        let available_group = led_value(&buttons, &config, "g1");
+        let unavailable_group = led_value(&buttons, &config, "g4");
+        assert_eq!(
+            selected_group,
+            config.nearest_palette_index(ColorRgb::new(
+                palette::GOOD.0,
+                palette::GOOD.1,
+                palette::GOOD.2,
+            ))
+        );
+        assert_eq!(
+            available_group,
+            config.nearest_palette_index(ColorRgb::new(0, 40, 0))
+        );
+        assert_eq!(unavailable_group, 0);
+    }
+
+    #[test]
+    fn button_leds_respect_bank_and_device_boundaries() {
+        let config = ControllerConfig::load_embedded().unwrap();
+        let live = LiveConfig::default();
+        let mut view = ViewState::new(&live);
+        view.page = LivePageKind::Mixer;
+        view.bank_start = 8;
+        view.focus = 8;
+        let state = AbletonState {
+            selected_track: 8,
+            devices: vec![
+                mk3_ableton::DeviceState::default(),
+                mk3_ableton::DeviceState::default(),
+            ],
+            tracks: (0..10)
+                .map(|_| mk3_ableton::TrackState::default())
+                .collect(),
+            ..AbletonState::default()
+        };
+
+        let buttons = build_button_leds(&config, &state, true, &view, &live).unwrap();
+        assert_eq!(
+            led_value(&buttons, &config, "g1"),
+            config.nearest_palette_index(ColorRgb::new(
+                palette::GOOD.0,
+                palette::GOOD.1,
+                palette::GOOD.2,
+            ))
+        );
+        assert_eq!(led_value(&buttons, &config, "g3"), 0);
+        assert_eq!(led_value(&buttons, &config, "arrowLeft"), NAV_LED_DIM);
+        assert_eq!(led_value(&buttons, &config, "arrowRight"), 0);
+        assert_eq!(led_value(&buttons, &config, "d1"), 0);
+        assert_eq!(led_value(&buttons, &config, "d2"), NAV_LED_DIM);
+        assert_eq!(led_value(&buttons, &config, "d8"), NAV_LED_DIM);
+    }
+
+    #[test]
+    fn button_leds_are_dark_without_state() {
+        let config = ControllerConfig::load_embedded().unwrap();
+        let live = LiveConfig::default();
+        let view = ViewState::new(&live);
+        let buttons =
+            build_button_leds(&config, &AbletonState::default(), false, &view, &live).unwrap();
+        assert!(buttons.iter().all(|value| *value == 0));
+    }
+
+    fn led_value(
+        buttons: &[u8; mk3_protocol::BUTTON_LED_SLOTS],
+        config: &ControllerConfig,
+        name: &str,
+    ) -> u8 {
+        let slot = config
+            .button_led_slots()
+            .into_iter()
+            .find(|slot| slot.name == name)
+            .unwrap();
+        buttons[slot.addr - 1]
     }
 
     #[test]
