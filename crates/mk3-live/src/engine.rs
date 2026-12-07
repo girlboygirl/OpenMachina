@@ -951,7 +951,12 @@ fn draw_state(
     right.clear(BG);
     left.fill_rect(0, 0, DISPLAY_WIDTH as i32, 44, PANEL);
     right.fill_rect(0, 0, DISPLAY_WIDTH as i32, 44, PANEL);
-    left.draw_text("OPENMACHINA LIVE", 16, 10, 3, WHITE);
+    let left_header = match (view.page, view.mixer_screen) {
+        (LivePageKind::Mixer, MixerScreen::Levels) => "LOUDNESS",
+        (LivePageKind::Mixer, MixerScreen::Spectrum) => "SPECTRUM L",
+        _ => "OPENMACHINA LIVE",
+    };
+    left.draw_text(left_header, 16, 10, 3, WHITE);
 
     let title = match view.page {
         LivePageKind::Channel => live.page_name(LivePageKind::Channel).to_string(),
@@ -961,17 +966,21 @@ fn draw_state(
             view.device + 1,
             state.devices.len().max(1)
         ),
-        LivePageKind::Mixer => {
-            let end = (view.bank_start + live.mixer_bank_size)
-                .min(state.tracks.len())
-                .max(view.bank_start + 1);
-            format!(
-                "{} {}-{}",
-                live.page_name(LivePageKind::Mixer),
-                view.bank_start + 1,
-                end
-            )
-        }
+        LivePageKind::Mixer => match view.mixer_screen {
+            MixerScreen::Tracks => {
+                let end = (view.bank_start + live.mixer_bank_size)
+                    .min(state.tracks.len())
+                    .max(view.bank_start + 1);
+                format!(
+                    "{} {}-{}",
+                    live.page_name(LivePageKind::Mixer),
+                    view.bank_start + 1,
+                    end
+                )
+            }
+            MixerScreen::Levels => "SPECTRUM".to_string(),
+            MixerScreen::Spectrum => "SPECTRUM R".to_string(),
+        },
     };
     right.draw_text(&truncate(&title, 22), 16, 12, 2, WHITE);
     let (position, count) = live.page_position(view.page);
@@ -995,11 +1004,11 @@ fn draw_state(
             MixerScreen::Tracks => draw_mixer_tracks(left, right, state, view, live),
             MixerScreen::Levels => {
                 draw_loudness_screen(left, audio);
-                draw_spectrum_screen(right, "SPECTRUM", audio, None);
+                draw_spectrum_screen(right, audio, None);
             }
             MixerScreen::Spectrum => {
-                draw_spectrum_screen(left, "SPECTRUM L", audio, Some(true));
-                draw_spectrum_screen(right, "SPECTRUM R", audio, Some(false));
+                draw_spectrum_screen(left, audio, Some(true));
+                draw_spectrum_screen(right, audio, Some(false));
             }
         },
     }
@@ -1318,7 +1327,6 @@ fn draw_vertical_meter(canvas: &mut Canvas, x: i32, y: i32, width: i32, height: 
 }
 
 fn draw_loudness_screen(canvas: &mut Canvas, audio: Option<&AudioState>) {
-    canvas.draw_text("LOUDNESS", 16, 12, 3, WHITE);
     let Some(audio) = audio else {
         canvas.draw_text("NO AUDIO LINK", 40, 120, 2, YELLOW);
         return;
@@ -1359,21 +1367,15 @@ fn draw_loudness_screen(canvas: &mut Canvas, audio: Option<&AudioState>) {
         ),
     ];
     for (index, (label, value, color)) in rows.iter().enumerate() {
-        let y = 58 + index as i32 * 38;
+        let y = 54 + index as i32 * 26;
         canvas.draw_text(label, 18, y, 1, GRAY);
         canvas.draw_text(value, 170, y - 4, 2, *color);
     }
 }
 
-fn draw_spectrum_screen(
-    canvas: &mut Canvas,
-    title: &str,
-    audio: Option<&AudioState>,
-    channel: Option<bool>,
-) {
-    canvas.draw_text(title, 16, 12, 3, WHITE);
-    canvas.fill_rect(24, 214, 432, 1, BORDER);
-    canvas.fill_rect(24, 74, 1, 140, BORDER);
+fn draw_spectrum_screen(canvas: &mut Canvas, audio: Option<&AudioState>, channel: Option<bool>) {
+    canvas.fill_rect(24, 184, 432, 1, BORDER);
+    canvas.fill_rect(24, 60, 1, 124, BORDER);
 
     let Some(audio) = audio else {
         canvas.draw_text("NO AUDIO LINK", 40, 132, 2, YELLOW);
@@ -1404,18 +1406,18 @@ fn draw_spectrum_screen(
             20.0 * value.log10()
         };
         let normalized = ((level_db + 60.0) / 60.0).clamp(0.0, 1.0);
-        let height = (140.0 * normalized) as i32;
+        let height = (124.0 * normalized) as i32;
         let x = 24 + index as i32 * (bar_width + 2);
-        canvas.fill_rect(x, 214 - height, bar_width, height, CYAN);
-        canvas.fill_rect(x, 214 - height, bar_width, 1, WHITE);
+        canvas.fill_rect(x, 184 - height, bar_width, height, CYAN);
+        canvas.fill_rect(x, 184 - height, bar_width, 1, WHITE);
     }
     for (index, label) in labels {
         if index >= count {
             continue;
         }
         let x = 24 + index as i32 * (bar_width + 2);
-        canvas.fill_rect(x, 214, 1, 5, DIM);
-        canvas.draw_text(label, x, 224, 1, DIM);
+        canvas.fill_rect(x, 184, 1, 5, DIM);
+        canvas.draw_text(label, x, 187, 1, DIM);
     }
 }
 
@@ -1490,6 +1492,65 @@ mod tests {
         assert_eq!(MixerScreen::Spectrum.next(), MixerScreen::Tracks);
     }
 
+    struct TestBridge {
+        commands: Mutex<Vec<AbletonCommand>>,
+    }
+
+    impl AbletonBridge for TestBridge {
+        fn send(&self, command: AbletonCommand) -> Result<()> {
+            self.commands.lock().unwrap().push(command);
+            Ok(())
+        }
+
+        fn take_state(&self) -> Option<AbletonState> {
+            None
+        }
+    }
+
+    #[test]
+    fn mixer_encoder_adjusts_track_volume() {
+        let bridge = TestBridge {
+            commands: Mutex::new(Vec::new()),
+        };
+        let live = LiveConfig::default();
+        let mut state = AbletonState {
+            selected_track: 0,
+            tracks: vec![mk3_ableton::TrackState {
+                volume: 0.5,
+                ..mk3_ableton::TrackState::default()
+            }],
+            ..AbletonState::default()
+        };
+        let mut pending = PendingMixer::default();
+        let mut view = ViewState {
+            page: LivePageKind::Mixer,
+            mixer_screen: MixerScreen::Tracks,
+            device: 0,
+            bank_start: 0,
+            focus: 0,
+        };
+
+        handle_encoder(
+            &bridge,
+            &live,
+            &mut state,
+            &mut pending,
+            &mut view,
+            "k1",
+            10,
+        )
+        .unwrap();
+        assert!((state.tracks[0].volume - 0.51).abs() < 1.0e-9);
+        flush_mixer(&bridge, &mut pending, &state, &live, &view).unwrap();
+
+        let commands = bridge.commands.lock().unwrap();
+        assert!(matches!(
+            commands.first(),
+            Some(AbletonCommand::AdjustTrackVolume { track: 0, delta })
+                if (*delta - 0.01).abs() < 1.0e-9
+        ));
+    }
+
     #[test]
     fn metering_views_draw() {
         let audio = test_audio();
@@ -1498,11 +1559,11 @@ mod tests {
         assert!(canvas.pixels().iter().any(|pixel| *pixel != BG));
 
         let mut canvas = Canvas::mk3();
-        draw_spectrum_screen(&mut canvas, "SPECTRUM L", Some(&audio), Some(true));
+        draw_spectrum_screen(&mut canvas, Some(&audio), Some(true));
         assert!(canvas.pixels().iter().any(|pixel| *pixel != BG));
 
         let mut canvas = Canvas::mk3();
-        draw_spectrum_screen(&mut canvas, "SPECTRUM R", Some(&audio), Some(false));
+        draw_spectrum_screen(&mut canvas, Some(&audio), Some(false));
         assert!(canvas.pixels().iter().any(|pixel| *pixel != BG));
     }
 }
