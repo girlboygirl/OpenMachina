@@ -59,6 +59,14 @@ def _clamp_meter(value):
     return max(0.0, min(1.0, value))
 
 
+def _has_meter(track, name):
+    try:
+        getattr(track, name)
+        return True
+    except Exception:
+        return False
+
+
 def _osc_string(value):
     data = value.encode("utf-8") + b"\0"
     return data + b"\0" * ((4 - len(data) % 4) % 4)
@@ -131,7 +139,6 @@ class OpenMachina(ControlSurface):
         self._commands = queue.Queue()
 
         self._control_socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        self._control_socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self._control_socket.bind(("127.0.0.1", CONTROL_PORT))
         self._control_socket.settimeout(0.5)
 
@@ -147,16 +154,33 @@ class OpenMachina(ControlSurface):
         self._listener = threading.Thread(
             target=self._listen, name="OpenMachinaRemote", daemon=True
         )
-        self._listener.start()
+        try:
+            self._listener.start()
+            try:
+                self._sync_meter_listeners()
+            except Exception as error:
+                self.log_message("OpenMachina meter setup error: %s" % error)
+            self._meter_thread = threading.Thread(
+                target=self._send_meters, name="OpenMachinaMeters", daemon=True
+            )
+            self._meter_thread.start()
 
-        self._sync_meter_listeners()
-        self._meter_thread = threading.Thread(
-            target=self._send_meters, name="OpenMachinaMeters", daemon=True
-        )
-        self._meter_thread.start()
-
-        self._last_state = 0.0
-        self.schedule_message(1, self._poll)
+            self._last_state = 0.0
+            self.schedule_message(1, self._poll)
+        except Exception:
+            self._running = False
+            try:
+                self._stop_meter_listeners()
+            except Exception:
+                pass
+            for socket_name in ("_control_socket", "_feedback_socket", "_meter_socket"):
+                meter_socket = getattr(self, socket_name, None)
+                if meter_socket is not None:
+                    try:
+                        meter_socket.close()
+                    except OSError:
+                        pass
+            raise
         self.log_message("OpenMachina remote script started (60 Hz meter stream)")
 
     def disconnect(self):
@@ -189,9 +213,12 @@ class OpenMachina(ControlSurface):
                 continue
             except OSError:
                 break
-            parsed = _parse_osc(data)
-            if parsed is not None:
-                self._commands.put(parsed)
+            try:
+                parsed = _parse_osc(data)
+                if parsed is not None:
+                    self._commands.put(parsed)
+            except Exception as error:
+                self.log_message("OpenMachina command parse error: %s" % error)
 
     def _sync_meter_listeners(self):
         tracks = list(self._song.tracks)[:MAX_METER_TRACKS]
@@ -207,8 +234,8 @@ class OpenMachina(ControlSurface):
         listeners = []
         for index, track in enumerate(tracks):
             if not (
-                hasattr(track, "output_meter_left")
-                and hasattr(track, "output_meter_right")
+                _has_meter(track, "output_meter_left")
+                and _has_meter(track, "output_meter_right")
             ):
                 continue
             left_callback = self._meter_callback(index, "left")
