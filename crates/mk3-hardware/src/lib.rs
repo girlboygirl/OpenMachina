@@ -6,9 +6,11 @@
 
 pub mod display;
 pub mod hid;
+mod lock;
 
 pub use display::Mk3Display;
 pub use hid::{DeviceEvent, EventReader, HidSummary, Mk3Hid, mk3_devices, summarize};
+pub use lock::Mk3Lock;
 
 /// Re-export the protocol crate so applications only need one hardware
 /// dependency for basic work.

@@ -103,6 +103,15 @@ export function Settings({
               onChange={(event) => update({ ...draft, display_font: event.target.value })}
             />
           </Field>
+          <Field
+            label="MIDI output port"
+            hint="Target port for the standalone MIDI bridge. Matched by name fragment."
+          >
+            <input
+              value={draft.midi_output_port}
+              onChange={(event) => update({ ...draft, midi_output_port: event.target.value })}
+            />
+          </Field>
         </div>
 
         <div className="vstack" style={{ marginTop: 18 }}>

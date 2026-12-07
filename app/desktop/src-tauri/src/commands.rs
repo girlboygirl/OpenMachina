@@ -7,8 +7,9 @@ use serde::Serialize;
 use tauri::{AppHandle, State};
 
 use crate::ableton_service::AbletonSnapshot;
-use crate::config::{self, AppSettings};
+use crate::config::{self, AppSettings, SurfaceMode};
 use crate::hardware::{self, HardwareInfo};
+use crate::midi_service::MidiStatus;
 use crate::state::AppState;
 
 #[derive(Debug, Serialize)]
@@ -21,8 +22,16 @@ pub struct Bootstrap {
     pub hardware: HardwareInfo,
     pub ableton: AbletonSnapshot,
     pub live_status: LiveSnapshot,
+    pub midi_status: MidiStatus,
     pub audio_status: AudioState,
     pub midi_ports: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct SurfaceStatus {
+    pub mode: SurfaceMode,
+    pub live: LiveSnapshot,
+    pub midi: MidiStatus,
 }
 
 fn text(error: anyhow::Error) -> String {
@@ -56,6 +65,11 @@ pub fn bootstrap(state: State<'_, AppState>) -> Result<Bootstrap, String> {
         .lock()
         .map_err(|_| "live status lock poisoned".to_string())?
         .clone();
+    let midi_status = state
+        .midi_status
+        .lock()
+        .map_err(|_| "MIDI status lock poisoned".to_string())?
+        .clone();
     let audio_status = state
         .audio_status
         .lock()
@@ -71,6 +85,7 @@ pub fn bootstrap(state: State<'_, AppState>) -> Result<Bootstrap, String> {
         hardware: hardware::inspect(),
         ableton,
         live_status,
+        midi_status,
         audio_status,
         midi_ports,
     })
@@ -99,13 +114,22 @@ pub fn save_settings(
         .settings
         .lock()
         .map_err(|_| "settings lock poisoned".to_string())? = settings.clone();
-    if previous.display_fps != settings.display_fps
-        || previous.display_font != settings.display_font
-    {
-        state.restart_live(&app).map_err(text)?;
-    }
     if previous.audio_tap_port != settings.audio_tap_port {
         state.restart_audio(&app).map_err(text)?;
+    }
+    if previous.surface_mode != settings.surface_mode {
+        state
+            .set_surface_mode(&app, settings.surface_mode)
+            .map_err(text)?;
+    } else {
+        if previous.display_fps != settings.display_fps
+            || previous.display_font != settings.display_font
+        {
+            state.restart_live(&app).map_err(text)?;
+        }
+        if previous.midi_output_port != settings.midi_output_port {
+            state.restart_midi(&app).map_err(text)?;
+        }
     }
     Ok(())
 }
@@ -126,6 +150,42 @@ pub fn save_live_config(
     state.restart_live(&app).map_err(text)
 }
 
+fn current_midi_status(state: &AppState) -> Result<MidiStatus, String> {
+    Ok(state
+        .midi_status
+        .lock()
+        .map_err(|_| "MIDI status lock poisoned".to_string())?
+        .clone())
+}
+
+fn current_surface_status(state: &AppState) -> Result<SurfaceStatus, String> {
+    Ok(SurfaceStatus {
+        mode: state.surface_mode().map_err(text)?,
+        live: current_live_status(state)?,
+        midi: current_midi_status(state)?,
+    })
+}
+
+#[tauri::command]
+pub fn get_surface_status(state: State<'_, AppState>) -> Result<SurfaceStatus, String> {
+    current_surface_status(&state)
+}
+
+#[tauri::command]
+pub fn get_midi_status(state: State<'_, AppState>) -> Result<MidiStatus, String> {
+    current_midi_status(&state)
+}
+
+#[tauri::command]
+pub fn set_surface_mode(
+    mode: SurfaceMode,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<SurfaceStatus, String> {
+    state.set_surface_mode(&app, mode).map_err(text)?;
+    current_surface_status(&state)
+}
+
 fn current_live_status(state: &AppState) -> Result<LiveSnapshot, String> {
     Ok(state
         .live_status
@@ -141,7 +201,9 @@ pub fn get_live_status(state: State<'_, AppState>) -> Result<LiveSnapshot, Strin
 
 #[tauri::command]
 pub fn start_live(app: AppHandle, state: State<'_, AppState>) -> Result<LiveSnapshot, String> {
-    state.restart_live(&app).map_err(text)?;
+    state
+        .set_surface_mode(&app, SurfaceMode::Live)
+        .map_err(text)?;
     current_live_status(&state)
 }
 
@@ -152,13 +214,31 @@ pub fn stop_live(app: AppHandle, state: State<'_, AppState>) -> Result<LiveSnaps
 }
 
 #[tauri::command]
-pub fn save_profile(profile: Profile, state: State<'_, AppState>) -> Result<(), String> {
+pub fn start_midi(app: AppHandle, state: State<'_, AppState>) -> Result<MidiStatus, String> {
+    state
+        .set_surface_mode(&app, SurfaceMode::Midi)
+        .map_err(text)?;
+    current_midi_status(&state)
+}
+
+#[tauri::command]
+pub fn stop_midi(app: AppHandle, state: State<'_, AppState>) -> Result<MidiStatus, String> {
+    state.stop_midi(&app).map_err(text)?;
+    current_midi_status(&state)
+}
+
+#[tauri::command]
+pub fn save_profile(
+    profile: Profile,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
     config::save_profile(&state.paths, &profile).map_err(text)?;
     *state
         .profile
         .lock()
         .map_err(|_| "profile lock poisoned".to_string())? = profile;
-    Ok(())
+    state.restart_midi(&app).map_err(text)
 }
 
 #[tauri::command]

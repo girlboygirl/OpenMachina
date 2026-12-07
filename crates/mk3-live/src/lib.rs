@@ -3,7 +3,6 @@
 mod bridge;
 mod config;
 mod engine;
-mod lock;
 mod status;
 
 pub use bridge::AbletonBridge;
@@ -12,5 +11,4 @@ pub use config::{
     MAX_SEND_INDEX,
 };
 pub use engine::{RunOptions, run};
-pub use lock::LiveLock;
 pub use status::{LiveSnapshot, LiveStatusSink};

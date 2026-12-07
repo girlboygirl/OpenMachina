@@ -22,6 +22,7 @@ mk3-config = { path = "../../../crates/mk3-config" }
 mk3-display = { path = "../../../crates/mk3-display" }
 mk3-hardware = { path = "../../../crates/mk3-hardware" }
 mk3-live = { path = "../../../crates/mk3-live" }
+mk3-midi = { path = "../../../crates/mk3-midi" }
 mk3-palette = { path = "../../../crates/mk3-palette" }
 mk3-protocol = { path = "../../../crates/mk3-protocol" }
 rusb = "0.9"

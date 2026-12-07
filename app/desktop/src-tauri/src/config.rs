@@ -30,6 +30,14 @@ impl AppPaths {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SurfaceMode {
+    #[default]
+    Live,
+    Midi,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppSettings {
@@ -38,6 +46,8 @@ pub struct AppSettings {
     pub ableton_feedback_port: u16,
     pub display_fps: u32,
     pub display_font: String,
+    pub midi_output_port: String,
+    pub surface_mode: SurfaceMode,
     pub start_minimized: bool,
     pub demo_mode: bool,
     pub ableton_auto_connect: bool,
@@ -51,6 +61,8 @@ impl Default for AppSettings {
             ableton_feedback_port: 57132,
             display_fps: 15,
             display_font: "IBM Plex Mono (embedded)".to_string(),
+            midi_output_port: "Maschine MK3 Ctrl MIDI".to_string(),
+            surface_mode: SurfaceMode::Live,
             start_minimized: false,
             demo_mode: false,
             ableton_auto_connect: true,

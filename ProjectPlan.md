@@ -354,8 +354,16 @@ Status as of 2026-12-07.
   and the Tauri host. The host starts it with the saved layout, applies page
   order/names, channel slots, skipped device parameters and mixer navigation,
   and restarts it when the layout or FPS settings change.
-- A live-surface lock file prevents the CLI and desktop host from driving the
-  MK3 simultaneously. The host waits for its OSC bridge before opening HID.
+- An MK3 surface lock file prevents the CLI and desktop host from driving the
+  MK3 simultaneously. The host waits for its OSC bridge before opening the live
+  surface.
+- The desktop host can switch between the Ableton live surface and a standalone
+  MIDI bridge. MIDI mode validates the saved profile, opens the configured MIDI
+  output and streams note/CC/encoder messages. The modes are mutually exclusive.
+- The native shell was switched Live -> MIDI -> Live: MIDI mode opened the saved
+  profile and `Maschine MK3 Ctrl MIDI`, the live surface stopped, and switching
+  back restored the Ableton surface. A physical-control note/CC press test is
+  still pending.
 - `crates/mk3-audio` owns the master-tap UDP listener and the Windows render
   endpoint peak meter. The Tauri host exposes both to the Dashboard and Audio
   page and restarts the tap when its port changes.
@@ -397,13 +405,11 @@ Status as of 2026-12-07.
 ### Next implementation steps
 
 1. Add the spectrum/LUFS DSP feed; the current master tap exposes peak/RMS only.
-2. Run the standalone MIDI mapping service inside the Tauri host, with a clear
-   mode switch against the live surface.
-3. Validate the in-process live surface's physical controls and MK3 displays on
-   hardware, including hotplug recovery.
-4. Add installer/bundle packaging, start-minimized handling and final runtime
+2. Validate the in-process live surface and standalone MIDI bridge together on
+   hardware, including mode switching, physical controls and hotplug recovery.
+3. Add installer/bundle packaging, start-minimized handling and final runtime
    hardening.
-5. Stretch: deeper system-audio metering access for RMS, LUFS, spectra and
+4. Stretch: deeper system-audio metering access for RMS, LUFS, spectra and
    per-application levels beyond the Windows endpoint peak meter.
 
 ### Working artifact layout

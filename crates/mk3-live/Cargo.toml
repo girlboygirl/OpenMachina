@@ -8,7 +8,6 @@ description = "Reusable OpenMachina live-surface engine for the Maschine MK3"
 
 [dependencies]
 anyhow = { workspace = true }
-fs2 = { workspace = true }
 mk3-ableton = { path = "../mk3-ableton" }
 mk3-display = { path = "../mk3-display" }
 mk3-hardware = { path = "../mk3-hardware" }

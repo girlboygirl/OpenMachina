@@ -19,6 +19,12 @@ cargo run -p mk3-lab -- midi --port "Maschine MK3 Ctrl MIDI"
 `--profile <path>` selects another profile. `--seconds N` stops after N
 seconds.
 
+The desktop shell can run this bridge in-process. Select **MIDI mode** on the
+MIDI Profiles page; the shell validates the saved profile, opens the configured
+output port and streams mapped controls. The live Ableton surface and the MIDI
+bridge are mutually exclusive because both own the MK3 HID interface. Do not
+run `mk3-lab midi` while the desktop shell is running in either mode.
+
 ## Profile format
 
 ```json

@@ -4,6 +4,7 @@ mod commands;
 mod config;
 mod hardware;
 mod live_service;
+mod midi_service;
 mod state;
 
 use tauri::Manager;
@@ -26,8 +27,13 @@ pub fn run() {
             commands::get_ableton_status,
             commands::get_audio_status,
             commands::get_live_status,
+            commands::get_midi_status,
+            commands::get_surface_status,
+            commands::set_surface_mode,
             commands::start_live,
+            commands::start_midi,
             commands::stop_live,
+            commands::stop_midi,
             commands::refresh_hardware,
             commands::list_midi_ports,
             commands::run_led_test,

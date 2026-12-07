@@ -11,7 +11,10 @@ import type {
   HardwareInfo,
   LiveConfig,
   LiveSnapshot,
+  MidiStatus,
   Profile,
+  SurfaceMode,
+  SurfaceStatus,
   SystemSnapshot,
 } from "./types";
 
@@ -24,6 +27,8 @@ const mockSettings: AppSettings = {
   ableton_feedback_port: 57132,
   display_fps: 15,
   display_font: "IBM Plex Mono (embedded)",
+  midi_output_port: "Maschine MK3 Ctrl MIDI",
+  surface_mode: "live",
   start_minimized: false,
   demo_mode: true,
   ableton_auto_connect: true,
@@ -195,6 +200,15 @@ const mockAudioState: AudioState = {
   system: mockSystemStatus,
 };
 
+const mockMidiStatus: MidiStatus = {
+  running: false,
+  hardware_connected: false,
+  profile: "Default (demo)",
+  output_port: null,
+  messages: 0,
+  error: "Live surface mode",
+};
+
 const mockLiveStatus: LiveSnapshot = {
   running: true,
   hardware_connected: true,
@@ -221,6 +235,7 @@ export const mockBootstrap: Bootstrap = {
   hardware: mockHardware,
   ableton: mockAbleton,
   live_status: mockLiveStatus,
+  midi_status: mockMidiStatus,
   audio_status: mockAudioState,
   midi_ports: ["Maschine MK3 Ctrl MIDI", "Microsoft GS Wavetable Synth"],
 };
@@ -270,6 +285,70 @@ export async function getAudioStatus(): Promise<AudioState> {
 export async function getLiveStatus(): Promise<LiveSnapshot> {
   if (!isTauri) return structuredClone(mockLiveStatus);
   return invoke<LiveSnapshot>("get_live_status");
+}
+
+export async function getMidiStatus(): Promise<MidiStatus> {
+  if (!isTauri) return structuredClone(mockMidiStatus);
+  return invoke<MidiStatus>("get_midi_status");
+}
+
+function mockSurfaceStatus(mode: SurfaceMode): SurfaceStatus {
+  return {
+    mode,
+    live:
+      mode === "live"
+        ? structuredClone(mockLiveStatus)
+        : {
+            ...structuredClone(mockLiveStatus),
+            running: false,
+            hardware_connected: false,
+            ableton_connected: false,
+            track_index: null,
+            track_name: null,
+            error: "Live surface inactive",
+          },
+    midi:
+      mode === "midi"
+        ? {
+            ...structuredClone(mockMidiStatus),
+            running: true,
+            hardware_connected: true,
+            output_port: mockSettings.midi_output_port,
+            error: null,
+          }
+        : structuredClone(mockMidiStatus),
+  };
+}
+
+export async function getSurfaceStatus(): Promise<SurfaceStatus> {
+  if (!isTauri) return mockSurfaceStatus(mockSettings.surface_mode);
+  return invoke<SurfaceStatus>("get_surface_status");
+}
+
+export async function setSurfaceMode(mode: SurfaceMode): Promise<SurfaceStatus> {
+  if (!isTauri) {
+    mockSettings.surface_mode = mode;
+    return mockSurfaceStatus(mode);
+  }
+  return invoke<SurfaceStatus>("set_surface_mode", { mode });
+}
+
+export async function startMidi(): Promise<MidiStatus> {
+  if (!isTauri) {
+    mockSettings.surface_mode = "midi";
+    return mockSurfaceStatus("midi").midi;
+  }
+  return invoke<MidiStatus>("start_midi");
+}
+
+export async function stopMidi(): Promise<MidiStatus> {
+  if (!isTauri) {
+    return {
+      ...structuredClone(mockMidiStatus),
+      error: "MIDI bridge stopped",
+    };
+  }
+  return invoke<MidiStatus>("stop_midi");
 }
 
 export async function startLive(): Promise<LiveSnapshot> {
@@ -328,6 +407,13 @@ export async function subscribeLive(
 ): Promise<UnlistenFn> {
   if (!isTauri) return () => {};
   return listen<LiveSnapshot>("live-state", (event) => callback(event.payload));
+}
+
+export async function subscribeMidi(
+  callback: (snapshot: MidiStatus) => void,
+): Promise<UnlistenFn> {
+  if (!isTauri) return () => {};
+  return listen<MidiStatus>("midi-state", (event) => callback(event.payload));
 }
 
 export async function subscribeAudio(

@@ -1,4 +1,12 @@
-import type { AbletonSnapshot, AudioState, Bootstrap, LiveSnapshot, PageId } from "../types";
+import type {
+  AbletonSnapshot,
+  AudioState,
+  Bootstrap,
+  LiveSnapshot,
+  MidiStatus,
+  PageId,
+  SurfaceMode,
+} from "../types";
 import {
   Badge,
   BipolarMeter,
@@ -13,22 +21,32 @@ export function Dashboard({
   bootstrap,
   ableton,
   liveStatus,
+  midiStatus,
+  surfaceMode,
   audioStatus,
   onNavigate,
   onRefresh,
+  onSetSurfaceMode,
   onStartLive,
+  onStartMidi,
   onStopLive,
+  onStopMidi,
   onLedTest,
   onDisplayTest,
 }: {
   bootstrap: Bootstrap;
   ableton: AbletonSnapshot | null;
   liveStatus: LiveSnapshot;
+  midiStatus: MidiStatus;
+  surfaceMode: SurfaceMode;
   audioStatus: AudioState;
   onNavigate: (page: PageId) => void;
   onRefresh: () => void;
+  onSetSurfaceMode: (mode: SurfaceMode) => void;
   onStartLive: () => void;
+  onStartMidi: () => void;
   onStopLive: () => void;
+  onStopMidi: () => void;
   onLedTest: (mode: "all" | "off") => void;
   onDisplayTest: (pattern: "amber" | "white" | "off") => void;
 }) {
@@ -131,59 +149,124 @@ export function Dashboard({
           )}
         </Card>
 
-        <Card title="Live pages" subtitle="Active encoder layout in the desktop app">
+        <Card title="Surface" subtitle="Live surface or standalone MIDI bridge">
           <div className="vstack">
             <div className="list-row">
               <div className="list-main">
-                <span className="list-title">Surface engine</span>
+                <span className="list-title">
+                  {surfaceMode === "live" ? "Live surface" : "MIDI bridge"}
+                </span>
                 <span className="list-sub">
-                  {liveStatus.running
-                    ? `${liveStatus.page_name} ${liveStatus.page_position}/${liveStatus.page_count} / ${
-                        liveStatus.track_name ?? "no track"
-                      } / bank ${liveStatus.bank_start + 1}`
-                    : (liveStatus.error ?? "Stopped")}
+                  {surfaceMode === "live"
+                    ? liveStatus.running
+                      ? `${liveStatus.page_name} ${liveStatus.page_position}/${liveStatus.page_count} / ${
+                          liveStatus.track_name ?? "no track"
+                        } / bank ${liveStatus.bank_start + 1}`
+                      : (liveStatus.error ?? "Stopped")
+                    : midiStatus.running
+                      ? `${midiStatus.profile || "MIDI profile"} / ${
+                          midiStatus.output_port ?? "no output"
+                        } / ${midiStatus.messages} messages`
+                      : (midiStatus.error ?? "Stopped")}
                 </span>
               </div>
               <Badge
-                tone={liveStatus.running ? "good" : liveStatus.error ? "bad" : "warn"}
+                tone={
+                  surfaceMode === "live"
+                    ? liveStatus.running
+                      ? "good"
+                      : liveStatus.error
+                        ? "bad"
+                        : "warn"
+                    : midiStatus.running
+                      ? "good"
+                      : midiStatus.error
+                        ? "bad"
+                        : "warn"
+                }
               >
-                {liveStatus.running ? "running" : "stopped"}
+                {surfaceMode === "live"
+                  ? liveStatus.running
+                    ? "running"
+                    : "stopped"
+                  : midiStatus.running
+                    ? "running"
+                    : "stopped"}
               </Badge>
             </div>
             <div className="hstack">
-              <Button
-                size="sm"
-                variant={liveStatus.running ? "danger" : "primary"}
-                onClick={liveStatus.running ? onStopLive : onStartLive}
-              >
-                {liveStatus.running ? "Stop surface" : "Start surface"}
-              </Button>
-              <Button size="sm" variant="ghost" onClick={() => onNavigate("live")}>
-                Edit pages
-              </Button>
+              {surfaceMode === "live" ? (
+                <>
+                  <Button
+                    size="sm"
+                    variant={liveStatus.running ? "danger" : "primary"}
+                    onClick={liveStatus.running ? onStopLive : onStartLive}
+                  >
+                    {liveStatus.running ? "Stop surface" : "Start surface"}
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => onSetSurfaceMode("midi")}>
+                    MIDI bridge
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <Button
+                    size="sm"
+                    variant={midiStatus.running ? "danger" : "primary"}
+                    onClick={midiStatus.running ? onStopMidi : onStartMidi}
+                  >
+                    {midiStatus.running ? "Stop MIDI" : "Start MIDI"}
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => onSetSurfaceMode("live")}>
+                    Live surface
+                  </Button>
+                </>
+              )}
             </div>
-            <SectionTitle
-              title="Pages"
-              detail={`${bootstrap.live.pages.filter((page) => page.enabled).length} enabled`}
-            />
-            {bootstrap.live.pages.map((page) => (
-              <div className="list-row" key={page.id}>
-                <div className="list-main">
-                  <span className="list-title">
-                    {page.name}{" "}
-                    {page.default && <span className="badge badge-accent">default</span>}
-                  </span>
-                  <span className="list-sub">
-                    {page.kind} / {page.enabled ? "enabled" : "disabled"}
-                  </span>
+            {surfaceMode === "live" ? (
+              <>
+                <SectionTitle
+                  title="Pages"
+                  detail={`${bootstrap.live.pages.filter((page) => page.enabled).length} enabled`}
+                />
+                {bootstrap.live.pages.map((page) => (
+                  <div className="list-row" key={page.id}>
+                    <div className="list-main">
+                      <span className="list-title">
+                        {page.name}{" "}
+                        {page.default && <span className="badge badge-accent">default</span>}
+                      </span>
+                      <span className="list-sub">
+                        {page.kind} / {page.enabled ? "enabled" : "disabled"}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+                <div className="hstack">
+                  <Button size="sm" variant="ghost" onClick={() => onNavigate("live")}>
+                    Edit pages
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => onNavigate("display")}>
+                    Display settings
+                  </Button>
                 </div>
-              </div>
-            ))}
-            <div className="hstack">
-              <Button size="sm" variant="ghost" onClick={() => onNavigate("display")}>
-                Display settings
-              </Button>
-            </div>
+              </>
+            ) : (
+              <>
+                <div className="notice">
+                  MIDI mode maps MK3 controls using the saved profile. Live pages and Ableton
+                  control are inactive while this mode is running.
+                </div>
+                <div className="hstack">
+                  <Button size="sm" variant="ghost" onClick={() => onNavigate("midi")}>
+                    Edit MIDI profile
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => onNavigate("display")}>
+                    Display settings
+                  </Button>
+                </div>
+              </>
+            )}
           </div>
         </Card>
       </div>

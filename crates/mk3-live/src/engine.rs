@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result};
 use mk3_ableton::{AbletonCommand, AbletonState, DeviceState, ParameterState};
 use mk3_display::Canvas;
-use mk3_hardware::{DeviceEvent, Mk3Display, Mk3Hid};
+use mk3_hardware::{DeviceEvent, Mk3Display, Mk3Hid, Mk3Lock};
 use mk3_midi::{ControlTracker, InputEvent};
 use mk3_palette as palette;
 use mk3_protocol::{
@@ -25,7 +25,6 @@ use mk3_protocol::{
 
 use crate::bridge::AbletonBridge;
 use crate::config::{ChannelAction, LiveConfig, LivePageKind, MAX_SEND_INDEX};
-use crate::lock::LiveLock;
 use crate::status::{LiveSnapshot, LiveStatusSink};
 
 const BG: u16 = palette::BG.rgb565();
@@ -137,7 +136,7 @@ impl PendingMixer {
 
 pub fn run(bridge: Arc<dyn AbletonBridge>, live: LiveConfig, options: RunOptions) -> Result<()> {
     live.validate()?;
-    let _lock = LiveLock::acquire()?;
+    let _lock = Mk3Lock::acquire()?;
     let config = ControllerConfig::load_embedded()?;
     let hid = Mk3Hid::open().context("Maschine MK3 HID collection not found")?;
     let reader = hid.spawn_reader(config.clone(), options.stop.clone())?;

@@ -50,6 +50,9 @@ validation still requires the hardware session.
   HID/display/Ableton loop and is shared with `mk3-lab live`; a file lock prevents
   both processes from driving the MK3 at once. Saved live layouts are applied on
   startup and restart the surface when saved.
+- The shell can switch the MK3 between the Ableton live surface and a standalone
+  MIDI bridge. MIDI mode uses the saved profile and a selectable output port;
+  the two modes are mutually exclusive and share the same surface lock.
 - The shell and the MK3 UI share one palette defined in
   [`design/palette.json`](design/palette.json). `npm run palette` generates the
   CSS custom properties and the `mk3-palette` Rust crate; see
@@ -85,8 +88,8 @@ cargo run -p mk3-lab -- live --live-config .\live.json
 ```
 
 `mk3-lab live` reads `%APPDATA%\OpenMachina\live.json` when no
-`--live-config` path is supplied. Do not run it while the desktop shell is
-running; both processes share the live-surface lock.
+`--live-config` path is supplied. Do not run `mk3-lab live` or `mk3-lab midi`
+while the desktop shell is running; all three share the MK3 surface lock.
 
 For the desktop shell:
 

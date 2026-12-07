@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import type { Mapping, Profile } from "../types";
+import type { AppSettings, Mapping, MidiStatus, Profile, SurfaceMode } from "../types";
 import { Badge, Button, Card, Empty, Field } from "../components";
 
 function mappingForType(type: string): Mapping {
@@ -24,10 +24,26 @@ function mappingForType(type: string): Mapping {
 
 export function MidiProfiles({
   profile,
+  settings,
+  midiPorts,
+  status,
+  mode,
   onSave,
+  onSaveSettings,
+  onStart,
+  onStop,
+  onUseLive,
 }: {
   profile: Profile;
+  settings: AppSettings;
+  midiPorts: string[];
+  status: MidiStatus;
+  mode: SurfaceMode;
   onSave: (profile: Profile) => void;
+  onSaveSettings: (settings: AppSettings) => void;
+  onStart: () => void;
+  onStop: () => void;
+  onUseLive: () => void;
 }) {
   const [draft, setDraft] = useState<Profile>(profile);
   const [filter, setFilter] = useState("");
@@ -55,6 +71,79 @@ export function MidiProfiles({
 
   return (
     <div className="page-grid">
+      <Card
+        title="MIDI bridge"
+        subtitle="Standalone MK3 control-to-MIDI service"
+        actions={<Badge tone={mode === "midi" ? "accent" : "neutral"}>{mode === "midi" ? "MIDI mode" : "inactive"}</Badge>}
+      >
+        <div className="vstack">
+          <div className="list-row">
+            <div className="list-main">
+              <span className="list-title">{status.running ? "Bridge running" : "Bridge stopped"}</span>
+              <span className="list-sub">
+                {status.running
+                  ? `${status.profile || "MIDI profile"} / ${
+                      status.output_port ?? "no output"
+                    } / ${status.messages} messages`
+                  : (status.error ?? "MIDI bridge is stopped")}
+              </span>
+            </div>
+            <Badge tone={status.running ? "good" : status.error ? "bad" : "warn"}>
+              {status.running ? "running" : "stopped"}
+            </Badge>
+          </div>
+
+          <div className="grid-2">
+            <Field
+              label="MIDI output"
+              hint="The standalone bridge sends mapped controls to this port."
+            >
+              <select
+                value={settings.midi_output_port}
+                onChange={(event) =>
+                  onSaveSettings({ ...settings, midi_output_port: event.target.value })
+                }
+              >
+                {!midiPorts.includes(settings.midi_output_port) && (
+                  <option value={settings.midi_output_port}>{settings.midi_output_port}</option>
+                )}
+                {midiPorts.map((port) => (
+                  <option key={port} value={port}>
+                    {port}
+                  </option>
+                ))}
+              </select>
+            </Field>
+
+            <div className="vstack">
+              <div className="hstack">
+                {mode === "live" ? (
+                  <Button size="sm" variant="primary" onClick={onStart}>
+                    Use MIDI bridge
+                  </Button>
+                ) : (
+                  <>
+                    <Button
+                      size="sm"
+                      variant={status.running ? "danger" : "primary"}
+                      onClick={status.running ? onStop : onStart}
+                    >
+                      {status.running ? "Stop MIDI" : "Start MIDI"}
+                    </Button>
+                    <Button size="sm" variant="ghost" onClick={onUseLive}>
+                      Use live surface
+                    </Button>
+                  </>
+                )}
+              </div>
+              <span className="field-hint">
+                The live surface and MIDI bridge cannot run at the same time.
+              </span>
+            </div>
+          </div>
+        </div>
+      </Card>
+
       <Card
         title="MIDI profile"
         subtitle="Maps MK3 controls to a standalone MIDI output"

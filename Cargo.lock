@@ -2093,6 +2093,7 @@ name = "mk3-hardware"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "fs2",
  "hidapi",
  "mk3-protocol",
  "rusb",
@@ -2122,7 +2123,6 @@ name = "mk3-live"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "fs2",
  "mk3-ableton",
  "mk3-display",
  "mk3-hardware",
@@ -2473,6 +2473,7 @@ dependencies = [
  "mk3-display",
  "mk3-hardware",
  "mk3-live",
+ "mk3-midi",
  "mk3-palette",
  "mk3-protocol",
  "rusb",

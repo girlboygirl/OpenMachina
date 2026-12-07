@@ -7,12 +7,14 @@ import type {
   Bootstrap,
   LiveConfig,
   LiveSnapshot,
+  MidiStatus,
   PageId,
   Profile,
+  SurfaceMode,
 } from "./types";
 import {
   getAudioStatus,
-  getLiveStatus,
+  getSurfaceStatus,
   isTauri,
   listMidiPorts,
   loadBootstrap,
@@ -24,11 +26,13 @@ import {
   saveProfile,
   saveSettings,
   sendAbleton,
-  startLive,
+  setSurfaceMode,
   stopLive,
+  stopMidi,
   subscribeAbleton,
   subscribeAudio,
   subscribeLive,
+  subscribeMidi,
 } from "./api";
 import { Badge, Button } from "./components";
 import { Dashboard } from "./pages/Dashboard";
@@ -75,6 +79,8 @@ export default function App() {
   const [bootstrap, setBootstrap] = useState<Bootstrap | null>(null);
   const [ableton, setAbleton] = useState<AbletonSnapshot | null>(null);
   const [liveStatus, setLiveStatus] = useState<LiveSnapshot | null>(null);
+  const [midiStatus, setMidiStatus] = useState<MidiStatus | null>(null);
+  const [surfaceMode, setSurfaceModeState] = useState<SurfaceMode>("live");
   const [audioStatus, setAudioStatus] = useState<AudioState | null>(null);
   const [page, setPageState] = useState<PageId>(() => pageFromHash());
   const [error, setError] = useState<string | null>(null);
@@ -103,6 +109,8 @@ export default function App() {
       setBootstrap(data);
       setAbleton(data.ableton);
       setLiveStatus(data.live_status);
+      setMidiStatus(data.midi_status);
+      setSurfaceModeState(data.settings.surface_mode);
       setAudioStatus(data.audio_status);
     } catch (cause) {
       setError(String(cause));
@@ -138,6 +146,14 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    void subscribeMidi((snapshot) => setMidiStatus(snapshot)).then((stop) => {
+      unlisten = stop;
+    });
+    return () => unlisten?.();
+  }, []);
+
+  useEffect(() => {
     if (!toast) return;
     const timer = window.setTimeout(() => setToast(null), 4500);
     return () => window.clearTimeout(timer);
@@ -154,6 +170,7 @@ export default function App() {
   async function handleSaveSettings(settings: AppSettings) {
     try {
       await saveSettings(settings);
+      setSurfaceModeState(settings.surface_mode);
       setBootstrap((current) => (current ? { ...current, settings } : current));
       notify("success", "Settings saved");
     } catch (cause) {
@@ -181,10 +198,21 @@ export default function App() {
     }
   }
 
-  async function handleStartLive() {
+  async function handleSetSurfaceMode(mode: SurfaceMode) {
     try {
-      setLiveStatus(await startLive());
-      notify("success", "Live surface started");
+      const status = await setSurfaceMode(mode);
+      setSurfaceModeState(status.mode);
+      setLiveStatus(status.live);
+      setMidiStatus(status.midi);
+      setBootstrap((current) =>
+        current
+          ? {
+              ...current,
+              settings: { ...current.settings, surface_mode: status.mode },
+            }
+          : current,
+      );
+      notify("success", mode === "live" ? "Live surface active" : "MIDI bridge active");
     } catch (cause) {
       notify("error", String(cause));
     }
@@ -199,22 +227,40 @@ export default function App() {
     }
   }
 
+  async function handleStopMidi() {
+    try {
+      setMidiStatus(await stopMidi());
+      notify("success", "MIDI bridge stopped");
+    } catch (cause) {
+      notify("error", String(cause));
+    }
+  }
+
   async function handleRefresh() {
     setRefreshing(true);
     try {
-      const [hardware, midi_ports, live, audio] = await Promise.all([
+      const [hardware, midi_ports, surface, audio] = await Promise.all([
         refreshHardware(),
         listMidiPorts(),
-        getLiveStatus(),
+        getSurfaceStatus(),
         getAudioStatus(),
       ]);
       setBootstrap((current) =>
-        current ? { ...current, hardware, midi_ports } : current,
+        current
+          ? {
+              ...current,
+              hardware,
+              midi_ports,
+              settings: { ...current.settings, surface_mode: surface.mode },
+            }
+          : current,
       );
-      setLiveStatus(live);
+      setSurfaceModeState(surface.mode);
+      setLiveStatus(surface.live);
+      setMidiStatus(surface.midi);
       setAudioStatus(audio);
       await refreshAbleton();
-      notify("success", "Hardware, live surface and audio status refreshed");
+      notify("success", "Hardware, surface and audio status refreshed");
     } catch (cause) {
       notify("error", String(cause));
     } finally {
@@ -316,6 +362,9 @@ export default function App() {
           </div>
           <div className="status-row">
             {!isTauri && <Badge tone="warn">browser demo</Badge>}
+            <Badge tone={surfaceMode === "live" ? "good" : "accent"}>
+              {surfaceMode === "live" ? "live" : "MIDI"}
+            </Badge>
             <Badge tone={deviceOnline ? "good" : "bad"}>
               {deviceOnline ? "MK3 connected" : "MK3 offline"}
             </Badge>
@@ -337,11 +386,16 @@ export default function App() {
               bootstrap={bootstrap}
               ableton={ableton}
               liveStatus={liveStatus ?? bootstrap.live_status}
+              midiStatus={midiStatus ?? bootstrap.midi_status}
+              surfaceMode={surfaceMode}
               audioStatus={audioStatus ?? bootstrap.audio_status}
               onNavigate={setPage}
               onRefresh={() => void handleRefresh()}
-              onStartLive={() => void handleStartLive()}
+              onSetSurfaceMode={(mode) => void handleSetSurfaceMode(mode)}
+              onStartLive={() => void handleSetSurfaceMode("live")}
+              onStartMidi={() => void handleSetSurfaceMode("midi")}
               onStopLive={() => void handleStopLive()}
+              onStopMidi={() => void handleStopMidi()}
               onLedTest={(mode) => void handleLedTest(mode)}
               onDisplayTest={(pattern) => void handleDisplayTest(pattern)}
             />
@@ -368,7 +422,15 @@ export default function App() {
           {page === "midi" && (
             <MidiProfiles
               profile={bootstrap.profile}
+              settings={bootstrap.settings}
+              midiPorts={bootstrap.midi_ports}
+              status={midiStatus ?? bootstrap.midi_status}
+              mode={surfaceMode}
               onSave={(profile) => void handleSaveProfile(profile)}
+              onSaveSettings={(settings) => void handleSaveSettings(settings)}
+              onStart={() => void handleSetSurfaceMode("midi")}
+              onStop={() => void handleStopMidi()}
+              onUseLive={() => void handleSetSurfaceMode("live")}
             />
           )}
           {page === "display" && (

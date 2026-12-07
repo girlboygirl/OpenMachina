@@ -53,6 +53,13 @@ pub struct LiveService {
 }
 
 impl LiveService {
+    pub fn idle() -> Self {
+        Self {
+            stop: Arc::new(AtomicBool::new(true)),
+            handle: None,
+        }
+    }
+
     pub fn start(
         app: AppHandle,
         settings: &AppSettings,

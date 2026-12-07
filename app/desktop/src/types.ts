@@ -25,9 +25,28 @@ export interface AppSettings {
   ableton_feedback_port: number;
   display_fps: number;
   display_font: string;
+  midi_output_port: string;
+  surface_mode: SurfaceMode;
   start_minimized: boolean;
   demo_mode: boolean;
   ableton_auto_connect: boolean;
+}
+
+export type SurfaceMode = "live" | "midi";
+
+export interface MidiStatus {
+  running: boolean;
+  hardware_connected: boolean;
+  profile: string;
+  output_port: string | null;
+  messages: number;
+  error: string | null;
+}
+
+export interface SurfaceStatus {
+  mode: SurfaceMode;
+  live: LiveSnapshot;
+  midi: MidiStatus;
 }
 
 export type LivePageKind = "channel" | "device" | "mixer";
@@ -178,6 +197,7 @@ export interface Bootstrap {
   hardware: HardwareInfo;
   ableton: AbletonSnapshot;
   live_status: LiveSnapshot;
+  midi_status: MidiStatus;
   audio_status: AudioState;
   midi_ports: string[];
 }

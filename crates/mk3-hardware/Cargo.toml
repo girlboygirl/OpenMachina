@@ -8,6 +8,7 @@ description = "Direct HID and WinUSB transport for the Maschine MK3"
 
 [dependencies]
 anyhow = { workspace = true }
+fs2 = { workspace = true }
 hidapi = { workspace = true }
 mk3-protocol = { path = "../mk3-protocol" }
 rusb = { workspace = true }

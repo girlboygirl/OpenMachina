@@ -9,7 +9,7 @@ use anyhow::{Context, Result, bail};
 use clap::Args as ClapArgs;
 use midir::{MidiOutput, MidiOutputConnection};
 use mk3_config::Profile;
-use mk3_hardware::{DeviceEvent, Mk3Hid};
+use mk3_hardware::{DeviceEvent, Mk3Hid, Mk3Lock};
 use mk3_midi::{ControlTracker, MappingEngine, MidiMessage, validate_profile};
 use mk3_protocol::ControllerConfig;
 
@@ -52,6 +52,7 @@ pub fn run(args: Args) -> Result<()> {
         profile.controls.len()
     );
 
+    let _lock = Mk3Lock::acquire()?;
     let hid = Mk3Hid::open()?;
     println!("MK3 HID connected: {}", hid.summary.path);
     let stop = Arc::new(AtomicBool::new(false));
