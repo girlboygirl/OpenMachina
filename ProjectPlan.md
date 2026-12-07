@@ -284,7 +284,7 @@ These are the two foundational technical risks. They should be resolved before c
 
 ## 10. Implementation Progress
 
-Status as of 2026-12-06.
+Status as of 2026-12-07.
 
 ### Proven on hardware
 
@@ -340,6 +340,20 @@ Status as of 2026-12-06.
 - Selected-track Mute and Solo shortcuts and their LEDs are implemented; they
   still need a hardware press test.
 
+### Desktop shell (implemented, browser-verified)
+
+- `app/desktop` is a Tauri 2 + React + TypeScript shell with Dashboard, Hardware,
+  Ableton, Live Pages, MIDI Profiles, Display, Audio and Settings pages.
+- Settings, MIDI profiles and the editable live layout persist under
+  `%APPDATA%\OpenMachina`; the Tauri host exposes hardware diagnostics, display
+  tests and a 10 Hz Ableton state/command service.
+- The shell and device UI share `design/palette.json`. Generated outputs are
+  `app/desktop/src/palette.css` and `crates/mk3-palette/src/lib.rs`, checked by
+  `npm run palette:check` during the shell build.
+- The shell renders without console errors in browser demo mode, and all shell
+  pages pass the Impeccable UI detector. Native-window and hardware interaction
+  still need the hands-on validation pass.
+
 ### Corrected assumptions
 
 - The local `shaduzlabs/cabl` checkout has no Maschine MK3 support. The MK3
@@ -365,7 +379,8 @@ Status as of 2026-12-06.
 4. Add configurable live mappings, mute/solo shortcuts and pad colour feedback.
 5. Virtual MIDI routing helper (or document loopMIDI) for the standalone MIDI
    bridge.
-6. Tauri/React configuration application.
+6. Wire the saved live layout and audio tap listener into the Tauri host, then
+   validate the shell and hardware controls together.
 
 ### Working artifact layout
 
@@ -376,7 +391,10 @@ crates/mk3-display/        framebuffer, drawing and dirty rectangles
 crates/mk3-config/         JSON profiles and validation
 crates/mk3-midi/           MIDI mapping engine
 crates/mk3-ableton/        OSC client and Ableton state types
+crates/mk3-palette/        Shared shell/device palette (generated)
+app/desktop/               Tauri 2 + React desktop shell
 app/ableton-remote/        Ableton Remote Script
+design/                    Canonical palette source
 tools/mk3-lab/             inspect/input/leds/display/monitor/midi/ableton/watch CLI
 tools/m4l-tap/             generated Max for Live master tap and builder
 tools/audio-probe/         WASAPI and OSC feasibility probes

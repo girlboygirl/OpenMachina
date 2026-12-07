@@ -1,19 +1,30 @@
 //! OpenMachina dashboard drawing on top of the reusable `mk3-display` canvas.
 
 use mk3_display::Canvas;
-use mk3_protocol::{DISPLAY_WIDTH, rgb565};
+use mk3_palette as palette;
+use mk3_protocol::DISPLAY_WIDTH;
 
-pub const BG: u16 = rgb565(8, 10, 16);
-pub const PANEL: u16 = rgb565(22, 26, 36);
-pub const BORDER: u16 = rgb565(52, 60, 76);
-pub const WHITE: u16 = rgb565(240, 244, 255);
-pub const GRAY: u16 = rgb565(120, 128, 145);
-pub const DIM: u16 = rgb565(60, 66, 80);
-pub const GREEN: u16 = rgb565(60, 220, 110);
-pub const YELLOW: u16 = rgb565(250, 210, 60);
-pub const ORANGE: u16 = rgb565(250, 140, 40);
-pub const RED: u16 = rgb565(250, 64, 72);
-pub const CYAN: u16 = rgb565(60, 210, 240);
+// Shared with the desktop shell; see DESIGN.md and design/palette.json.
+pub const BG: u16 = palette::BG.rgb565();
+pub const PANEL: u16 = palette::PANEL.rgb565();
+pub const BORDER: u16 = palette::LINE.rgb565();
+pub const TEXT: u16 = palette::TEXT.rgb565();
+pub const MUTED: u16 = palette::MUTED.rgb565();
+pub const DIM: u16 = palette::DIM.rgb565();
+pub const ACCENT: u16 = palette::ACCENT.rgb565();
+pub const ACCENT_ALT: u16 = palette::ACCENT_ALT.rgb565();
+pub const GOOD: u16 = palette::GOOD.rgb565();
+pub const WARN: u16 = palette::WARN.rgb565();
+pub const BAD: u16 = palette::BAD.rgb565();
+
+// Aliases kept for the drawing code, mapped onto the shared palette.
+pub const WHITE: u16 = TEXT;
+pub const GRAY: u16 = MUTED;
+pub const GREEN: u16 = GOOD;
+pub const YELLOW: u16 = WARN;
+pub const ORANGE: u16 = ACCENT;
+pub const RED: u16 = BAD;
+pub const CYAN: u16 = ACCENT_ALT;
 
 pub struct Levels {
     pub peak_l: f32,

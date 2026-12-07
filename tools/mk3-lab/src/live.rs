@@ -21,6 +21,7 @@ use mk3_ableton::{
 use mk3_display::Canvas;
 use mk3_hardware::{DeviceEvent, Mk3Display, Mk3Hid};
 use mk3_midi::{ControlTracker, InputEvent};
+use mk3_palette as palette;
 use mk3_protocol::{
     ColorRgb, ControllerConfig, DISPLAY_WIDTH, DisplayFormat, DisplayId, blank_button_leds,
     set_named_button_led,
@@ -699,9 +700,21 @@ fn update_leds(
     have_state: bool,
     view: &ViewState,
 ) -> Result<()> {
-    let green = config.nearest_palette_index(ColorRgb::new(0, 220, 80));
-    let red = config.nearest_palette_index(ColorRgb::new(240, 40, 50));
-    let blue = config.nearest_palette_index(ColorRgb::new(40, 150, 255));
+    let green = config.nearest_palette_index(ColorRgb::new(
+        palette::GOOD.0,
+        palette::GOOD.1,
+        palette::GOOD.2,
+    ));
+    let red = config.nearest_palette_index(ColorRgb::new(
+        palette::BAD.0,
+        palette::BAD.1,
+        palette::BAD.2,
+    ));
+    let amber = config.nearest_palette_index(ColorRgb::new(
+        palette::ACCENT.0,
+        palette::ACCENT.1,
+        palette::ACCENT.2,
+    ));
     let mut buttons = blank_button_leds();
 
     // Navigation buttons: dim when available, bright for the active page.
@@ -821,7 +834,7 @@ fn update_leds(
             } else if clip.is_recording {
                 red
             } else if clip.has_clip {
-                blue
+                amber
             } else {
                 0
             };

@@ -3,10 +3,10 @@
 A Windows-first, NI-independent control surface for the Native Instruments
 Maschine MK3.
 
-This repository is currently in the hardware-validation phase. The first
-deliverable is `mk3-lab`, a diagnostic CLI that proves direct HID input, LED
-output, display control and reconnect handling before the Tauri/React
-application is built.
+This repository is currently in the hardware-validation phase. `mk3-lab` proves
+direct HID input, LED output, display control, MIDI and Ableton integration. The
+Tauri/React desktop shell is implemented and browser-verified; full runtime
+validation still requires the hardware session.
 
 ## Current status
 
@@ -37,6 +37,13 @@ application is built.
   clip launching, volume/pan/sends/device parameters and a two-screen dashboard.
 - The display renderer uses embedded IBM Plex Mono via `ab_glyph`; the font is
   intended to become configurable in the desktop shell.
+- `app/desktop` is a Tauri 2 + React shell with Dashboard, Hardware, Ableton,
+  Live Pages, MIDI Profiles, Display, Audio and Settings views. It persists
+  settings, profiles and the editable live layout under `%APPDATA%\OpenMachina`.
+- The shell and the MK3 UI share one palette defined in
+  [`design/palette.json`](design/palette.json). `npm run palette` generates the
+  CSS custom properties and the `mk3-palette` Rust crate; see
+  [`DESIGN.md`](DESIGN.md).
 - Ableton-driven LED feedback is confirmed on hardware: Play, Record, selected
   group and page navigation LEDs follow the Live state, and pads reflect clip
   states.
@@ -66,6 +73,18 @@ cargo run -p mk3-lab -- ableton --status --seconds 5
 cargo run -p mk3-lab -- live
 ```
 
+For the desktop shell:
+
+```powershell
+cd app\desktop
+npm install
+npm run dev
+npm run tauri dev
+```
+
+`npm run dev` serves the browser demo at `http://localhost:1420`;
+`npm run tauri dev` opens the native shell.
+
 `input` waits for physical controls; press one control at a time when mapping
 slots. `leds --mode walk` lights one slot at a time so the physical map can be
 recorded.
@@ -89,7 +108,10 @@ crates/mk3-display/    Framebuffer, text drawing and dirty-rectangle tracking
 crates/mk3-config/     JSON control profiles and validation
 crates/mk3-midi/       MIDI mapping engine and edge tracker
 crates/mk3-ableton/    OSC/UDP client and Ableton state types
+crates/mk3-palette/    Shared shell/device palette (generated)
+app/desktop/           Tauri 2 + React desktop shell
 app/ableton-remote/    Ableton Remote Script
+design/                Canonical palette source
 tools/mk3-lab/         Diagnostic CLI (inspect/input/leds/display/monitor/midi/ableton/watch)
 tools/m4l-tap/         Max for Live master tap and generator
 tools/audio-probe/     WASAPI/OSC feasibility probes

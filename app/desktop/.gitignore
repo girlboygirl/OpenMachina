@@ -1,0 +1,7 @@
+node_modules/
+dist/
+*.tsbuildinfo
+vite.config.js
+vite.config.d.ts
+tauri-window.png
+src-tauri/gen/schemas/

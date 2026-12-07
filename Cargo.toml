@@ -6,8 +6,10 @@ members = [
     "crates/mk3-hardware",
     "crates/mk3-config",
     "crates/mk3-midi",
+    "crates/mk3-palette",
     "crates/mk3-ableton",
     "tools/mk3-lab",
+    "app/desktop/src-tauri",
 ]
 
 [workspace.package]

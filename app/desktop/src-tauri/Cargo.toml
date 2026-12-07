@@ -1,0 +1,27 @@
+[package]
+name = "openmachina-desktop"
+version = "0.1.0"
+description = "OpenMachina desktop control surface"
+authors = ["OpenMachina"]
+edition = "2024"
+license = "MIT OR Apache-2.0"
+
+[lib]
+name = "openmachina_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+anyhow = "1"
+midir = "0.10"
+mk3-ableton = { path = "../../../crates/mk3-ableton" }
+mk3-config = { path = "../../../crates/mk3-config" }
+mk3-hardware = { path = "../../../crates/mk3-hardware" }
+mk3-palette = { path = "../../../crates/mk3-palette" }
+mk3-protocol = { path = "../../../crates/mk3-protocol" }
+rusb = "0.9"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2", features = [] }

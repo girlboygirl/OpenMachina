@@ -6,14 +6,14 @@ use std::net::UdpSocket;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 pub use osc::{OscArg, OscMessage, OscValue};
 
 pub const DEFAULT_CONTROL_PORT: u16 = 57131;
 pub const DEFAULT_FEEDBACK_PORT: u16 = 57132;
 
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
 pub struct AbletonState {
     #[serde(default)]
     pub tempo: f64,
@@ -40,7 +40,7 @@ impl AbletonState {
     }
 }
 
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
 pub struct TrackState {
     #[serde(default)]
     pub name: String,
@@ -58,7 +58,7 @@ pub struct TrackState {
     pub clips: Vec<ClipState>,
 }
 
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
 pub struct ClipState {
     #[serde(default)]
     pub has_clip: bool,
@@ -70,7 +70,7 @@ pub struct ClipState {
     pub is_triggered: bool,
 }
 
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
 pub struct DeviceState {
     #[serde(default)]
     pub name: String,
@@ -78,7 +78,7 @@ pub struct DeviceState {
     pub parameters: Vec<ParameterState>,
 }
 
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
 pub struct ParameterState {
     #[serde(default)]
     pub name: String,

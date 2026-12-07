@@ -1,0 +1,133 @@
+use anyhow::{Context, Result};
+use mk3_hardware::hid::{Api, mk3_devices, summarize};
+use mk3_hardware::{Mk3Display, Mk3Hid};
+use mk3_palette as palette;
+use mk3_protocol::display::{DisplayFormat, DisplayId, solid_frame};
+use mk3_protocol::{
+    ColorRgb, ControllerConfig, PAD_COUNT, TOUCHSTRIP_LED_COUNT, blank_button_leds,
+    fill_button_leds,
+};
+use rusb::UsbContext;
+use serde::Serialize;
+
+#[derive(Debug, Clone, Serialize)]
+pub struct HidInfo {
+    pub path: String,
+    pub product: Option<String>,
+    pub manufacturer: Option<String>,
+    pub serial: Option<String>,
+    pub interface: i32,
+    pub usage_page: u16,
+    pub usage: u16,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct HardwareInfo {
+    pub hid: Vec<HidInfo>,
+    pub display_present: bool,
+    pub error: Option<String>,
+}
+
+pub fn inspect() -> HardwareInfo {
+    let api = match Api::new() {
+        Ok(api) => api,
+        Err(error) => {
+            return HardwareInfo {
+                hid: Vec::new(),
+                display_present: false,
+                error: Some(format!("hidapi: {error}")),
+            };
+        }
+    };
+    let hid = mk3_devices(&api)
+        .into_iter()
+        .map(|info| {
+            let summary = summarize(info);
+            HidInfo {
+                path: summary.path,
+                product: summary.product,
+                manufacturer: summary.manufacturer,
+                serial: summary.serial,
+                interface: summary.interface_number,
+                usage_page: summary.usage_page,
+                usage: summary.usage,
+            }
+        })
+        .collect();
+    let display_present = display_present().unwrap_or(false);
+    HardwareInfo {
+        hid,
+        display_present,
+        error: None,
+    }
+}
+
+fn display_present() -> Result<bool> {
+    let context = rusb::Context::new()?;
+    for device in context.devices()?.iter() {
+        let descriptor = match device.device_descriptor() {
+            Ok(descriptor) => descriptor,
+            Err(_) => continue,
+        };
+        if descriptor.vendor_id() == mk3_protocol::VID_NI
+            && descriptor.product_id() == mk3_protocol::PID_MK3
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+pub fn run_led_test(mode: &str) -> Result<String> {
+    let config = ControllerConfig::load_embedded()?;
+    let hid = Mk3Hid::open()?;
+    match mode {
+        "off" => {
+            hid.set_button_leds(&blank_button_leds())?;
+            hid.set_pad_leds(&[0u8; TOUCHSTRIP_LED_COUNT], &[0u8; PAD_COUNT])?;
+            Ok("All MK3 LEDs cleared".to_string())
+        }
+        _ => {
+            let buttons = fill_button_leds(config.led_brightest_value.min(63));
+            hid.set_button_leds(&buttons)?;
+            let mut pads = [0u8; PAD_COUNT];
+            for (index, pad) in pads.iter_mut().enumerate() {
+                *pad = config.nearest_palette_index(ColorRgb::new(
+                    (index * 17) as u8,
+                    (255 - index * 12) as u8,
+                    (index * 9) as u8,
+                ));
+            }
+            hid.set_pad_leds(&[0u8; TOUCHSTRIP_LED_COUNT], &pads)?;
+            Ok("All MK3 LEDs and pads set".to_string())
+        }
+    }
+}
+
+pub fn run_display_test(pattern: &str) -> Result<String> {
+    let display = Mk3Display::open().context("display interface unavailable")?;
+    let color = match pattern {
+        "white" => palette::TEXT.rgb565(),
+        "red" => palette::BAD.rgb565(),
+        "green" => palette::GOOD.rgb565(),
+        "off" => palette::BG_DEEP.rgb565(),
+        "amber" | "cyan" => palette::ACCENT.rgb565(),
+        _ => palette::ACCENT_ALT.rgb565(),
+    };
+    for id in [DisplayId::Left, DisplayId::Right] {
+        let frame = solid_frame(DisplayFormat::Legacy16, id, color)?;
+        display.write_frame(&frame)?;
+    }
+    Ok(format!("Display pattern '{pattern}' sent to both screens"))
+}
+
+pub fn midi_ports() -> Result<Vec<String>> {
+    let output = midir::MidiOutput::new("OpenMachina desktop")?;
+    let mut names = Vec::new();
+    for port in output.ports() {
+        if let Ok(name) = output.port_name(&port) {
+            names.push(name);
+        }
+    }
+    Ok(names)
+}

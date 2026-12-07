@@ -1,0 +1,168 @@
+export type ButtonMode = "momentary" | "toggle";
+export type EncoderMode = "relative_offset" | "relative_signed" | "absolute";
+
+export type Mapping =
+  | { type: "note"; channel: number; note: number; mode: ButtonMode }
+  | { type: "cc"; channel: number; cc: number; mode: ButtonMode }
+  | {
+      type: "encoder";
+      channel: number;
+      cc: number;
+      mode: EncoderMode;
+      max: number;
+      sensitivity: number;
+    }
+  | { type: "disabled" };
+
+export interface Profile {
+  name: string;
+  controls: Record<string, Mapping>;
+}
+
+export interface AppSettings {
+  audio_tap_port: number;
+  ableton_control_port: number;
+  ableton_feedback_port: number;
+  display_fps: number;
+  display_font: string;
+  start_minimized: boolean;
+  demo_mode: boolean;
+  ableton_auto_connect: boolean;
+}
+
+export type LivePageKind = "channel" | "device" | "mixer";
+
+export interface LivePage {
+  id: string;
+  name: string;
+  kind: LivePageKind;
+  enabled: boolean;
+  default: boolean;
+}
+
+export type ChannelAction =
+  | { type: "volume" }
+  | { type: "pan" }
+  | { type: "send"; index: number }
+  | { type: "disabled" };
+
+export interface ChannelSlot {
+  label: string;
+  action: ChannelAction;
+}
+
+export interface LiveConfig {
+  version: number;
+  pages: LivePage[];
+  channel_slots: ChannelSlot[];
+  skip_device_parameters: string[];
+  mixer_bank_size: number;
+  wheel_step: number;
+  arrow_step: number;
+}
+
+export interface HidInfo {
+  path: string;
+  product: string | null;
+  manufacturer: string | null;
+  serial: string | null;
+  interface: number;
+  usage_page: number;
+  usage: number;
+}
+
+export interface HardwareInfo {
+  hid: HidInfo[];
+  display_present: boolean;
+  error: string | null;
+}
+
+export interface ClipState {
+  has_clip: boolean;
+  is_playing: boolean;
+  is_recording: boolean;
+  is_triggered: boolean;
+}
+
+export interface TrackState {
+  name: string;
+  volume: number;
+  pan: number;
+  mute: boolean;
+  solo: boolean;
+  sends: number[];
+  clips: ClipState[];
+}
+
+export interface ParameterState {
+  name: string;
+  value: number;
+  min: number;
+  max: number;
+}
+
+export interface DeviceState {
+  name: string;
+  parameters: ParameterState[];
+}
+
+export interface AbletonState {
+  tempo: number;
+  playing: boolean;
+  recording: boolean;
+  metronome: boolean;
+  current_time: number;
+  selected_track: number;
+  tracks: TrackState[];
+  devices: DeviceState[];
+}
+
+export interface AbletonSnapshot {
+  connected: boolean;
+  control_port: number;
+  feedback_port: number;
+  error: string | null;
+  state: AbletonState | null;
+}
+
+export interface Bootstrap {
+  version: string;
+  config_root: string;
+  settings: AppSettings;
+  live: LiveConfig;
+  profile: Profile;
+  hardware: HardwareInfo;
+  ableton: AbletonSnapshot;
+  midi_ports: string[];
+}
+
+export type AbletonCommand =
+  | { type: "play" }
+  | { type: "stop" }
+  | { type: "record"; enabled?: boolean }
+  | { type: "select_track"; index: number }
+  | { type: "set_volume"; value: number }
+  | { type: "adjust_volume"; delta: number }
+  | { type: "set_pan"; value: number }
+  | { type: "adjust_pan"; delta: number }
+  | { type: "set_mute"; value: boolean }
+  | { type: "set_solo"; value: boolean }
+  | { type: "set_send"; index: number; value: number }
+  | { type: "adjust_send"; index: number; delta: number }
+  | { type: "set_device_parameter"; device: number; parameter: number; value: number }
+  | { type: "adjust_device_parameter"; device: number; parameter: number; delta: number }
+  | { type: "set_device_on"; device: number; enabled: boolean }
+  | { type: "launch_clip"; track: number; slot: number }
+  | { type: "launch_scene"; scene: number }
+  | { type: "set_tempo"; bpm: number }
+  | { type: "refresh" };
+
+export type PageId =
+  | "dashboard"
+  | "hardware"
+  | "ableton"
+  | "midi"
+  | "live"
+  | "display"
+  | "audio"
+  | "settings";

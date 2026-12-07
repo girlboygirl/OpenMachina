@@ -1,0 +1,10 @@
+[package]
+name = "mk3-palette"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Shared colour palette for the OpenMachina shell and MK3 UI"
+
+[dependencies]
+mk3-protocol = { path = "../mk3-protocol" }

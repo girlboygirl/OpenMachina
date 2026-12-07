@@ -1,0 +1,20 @@
+{
+  "name": "OpenMachina",
+  "colors": {
+    "bg": "#0B0B0D",
+    "bg-deep": "#060607",
+    "panel": "#151517",
+    "panel-soft": "#1B1B1E",
+    "panel-raised": "#232327",
+    "line": "#34343A",
+    "line-soft": "#232327",
+    "text": "#F2EFE9",
+    "muted": "#B7B0A5",
+    "dim": "#938B7F",
+    "accent": "#E6A15B",
+    "accent-alt": "#9BA8B8",
+    "good": "#7BCF9B",
+    "warn": "#E3B35C",
+    "bad": "#E67882"
+  }
+}

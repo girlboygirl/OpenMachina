@@ -1,0 +1,34 @@
+/* Generated from design/palette.json by tools/design/generate-palette.mjs. */
+/* Do not edit by hand; run `npm run palette` in app/desktop. */
+:root {
+  --bg: #0b0b0d;
+  --bg-rgb: 11 11 13;
+  --bg-deep: #060607;
+  --bg-deep-rgb: 6 6 7;
+  --panel: #151517;
+  --panel-rgb: 21 21 23;
+  --panel-soft: #1b1b1e;
+  --panel-soft-rgb: 27 27 30;
+  --panel-raised: #232327;
+  --panel-raised-rgb: 35 35 39;
+  --line: #34343a;
+  --line-rgb: 52 52 58;
+  --line-soft: #232327;
+  --line-soft-rgb: 35 35 39;
+  --text: #f2efe9;
+  --text-rgb: 242 239 233;
+  --muted: #b7b0a5;
+  --muted-rgb: 183 176 165;
+  --dim: #938b7f;
+  --dim-rgb: 147 139 127;
+  --accent: #e6a15b;
+  --accent-rgb: 230 161 91;
+  --accent-alt: #9ba8b8;
+  --accent-alt-rgb: 155 168 184;
+  --good: #7bcf9b;
+  --good-rgb: 123 207 155;
+  --warn: #e3b35c;
+  --warn-rgb: 227 179 92;
+  --bad: #e67882;
+  --bad-rgb: 230 120 130;
+}

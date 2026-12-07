@@ -149,7 +149,7 @@ fn make_pattern(pattern: Pattern) -> Vec<u16> {
             }
         }
         Pattern::Solid => {
-            pixels.fill(rgb565(0, 180, 255));
+            pixels.fill(mk3_palette::ACCENT.rgb565());
         }
     }
     pixels

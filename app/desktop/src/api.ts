@@ -1,0 +1,244 @@
+import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import type {
+  AbletonCommand,
+  AbletonSnapshot,
+  AbletonState,
+  AppSettings,
+  Bootstrap,
+  HardwareInfo,
+  LiveConfig,
+  Profile,
+} from "./types";
+
+export const isTauri =
+  typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+
+const mockSettings: AppSettings = {
+  audio_tap_port: 57130,
+  ableton_control_port: 57131,
+  ableton_feedback_port: 57132,
+  display_fps: 15,
+  display_font: "IBM Plex Mono (embedded)",
+  start_minimized: false,
+  demo_mode: true,
+  ableton_auto_connect: true,
+};
+
+const mockLive: LiveConfig = {
+  version: 1,
+  pages: [
+    { id: "channel", name: "Channel", kind: "channel", enabled: true, default: true },
+    { id: "device", name: "Device", kind: "device", enabled: true, default: false },
+    { id: "mixer", name: "Mixer", kind: "mixer", enabled: true, default: false },
+  ],
+  channel_slots: [
+    { label: "Volume", action: { type: "volume" } },
+    { label: "Pan", action: { type: "pan" } },
+    { label: "Send A", action: { type: "send", index: 0 } },
+    { label: "Send B", action: { type: "send", index: 1 } },
+    { label: "Send C", action: { type: "send", index: 2 } },
+    { label: "Send D", action: { type: "send", index: 3 } },
+    { label: "Send E", action: { type: "send", index: 4 } },
+    { label: "Send F", action: { type: "send", index: 5 } },
+  ],
+  skip_device_parameters: ["Device On"],
+  mixer_bank_size: 8,
+  wheel_step: 1,
+  arrow_step: 8,
+};
+
+const mockProfile: Profile = {
+  name: "Default (demo)",
+  controls: {
+    play: { type: "note", channel: 1, note: 36, mode: "momentary" },
+    stop: { type: "note", channel: 1, note: 37, mode: "momentary" },
+    shift: { type: "cc", channel: 1, cc: 27, mode: "momentary" },
+    k1: {
+      type: "encoder",
+      channel: 1,
+      cc: 100,
+      mode: "relative_offset",
+      max: 999,
+      sensitivity: 8,
+    },
+    k2: {
+      type: "encoder",
+      channel: 1,
+      cc: 101,
+      mode: "relative_offset",
+      max: 999,
+      sensitivity: 8,
+    },
+    pad1: { type: "note", channel: 1, note: 40, mode: "momentary" },
+    pad2: { type: "note", channel: 1, note: 41, mode: "momentary" },
+    masterVolume: { type: "cc", channel: 1, cc: 7, mode: "momentary" },
+  },
+};
+
+const mockHardware: HardwareInfo = {
+  hid: [
+    {
+      path: "\\\\?\\HID#VID_17CC&PID_1600&MI_04#demo",
+      product: "Maschine MK3 HID",
+      manufacturer: "Native Instruments",
+      serial: "DEMO0001",
+      interface: 4,
+      usage_page: 0xff01,
+      usage: 0,
+    },
+  ],
+  display_present: true,
+  error: null,
+};
+
+const mockTracks = Array.from({ length: 12 }, (_, index) => ({
+  name:
+    index === 0
+      ? "1-Operator"
+      : index === 1
+        ? "2-Wavetable"
+        : index < 8
+          ? `${index + 1}-Track ${index + 1}`
+          : `${index + 1}-Audio`,
+  volume: index === 0 ? 0.72 : 0.8,
+  pan: index === 0 ? 0 : index === 1 ? -0.15 : 0,
+  mute: false,
+  solo: false,
+  sends: [0.1, 0.25],
+  clips:
+    index === 0
+      ? Array.from({ length: 8 }, (_, slot) => ({
+          has_clip: slot < 4,
+          is_playing: slot === 1,
+          is_recording: false,
+          is_triggered: false,
+        }))
+      : Array.from({ length: 8 }, () => ({
+          has_clip: false,
+          is_playing: false,
+          is_recording: false,
+          is_triggered: false,
+        })),
+}));
+
+const mockAbletonState: AbletonState = {
+  tempo: 120,
+  playing: true,
+  recording: false,
+  metronome: false,
+  current_time: 32.5,
+  selected_track: 0,
+  tracks: mockTracks,
+  devices: [
+    {
+      name: "Operator",
+      parameters: [
+        { name: "Device On", value: 1, min: 0, max: 1 },
+        { name: "Volume", value: 0.78, min: 0, max: 1 },
+        { name: "Pan", value: 0.02, min: -1, max: 1 },
+        { name: "Coarse", value: 0.5, min: 0, max: 1 },
+        { name: "Fine", value: 0.5, min: 0, max: 1 },
+        { name: "Filter Freq", value: 0.63, min: 0, max: 1 },
+        { name: "Filter Res", value: 0.24, min: 0, max: 1 },
+        { name: "Attack", value: 0.1, min: 0, max: 1 },
+      ],
+    },
+    {
+      name: "EQ Eight",
+      parameters: [
+        { name: "Device On", value: 1, min: 0, max: 1 },
+        { name: "Low Gain", value: 0.52, min: 0, max: 1 },
+        { name: "Mid Gain", value: 0.48, min: 0, max: 1 },
+        { name: "High Gain", value: 0.55, min: 0, max: 1 },
+      ],
+    },
+  ],
+};
+
+const mockAbleton: AbletonSnapshot = {
+  connected: true,
+  control_port: 57131,
+  feedback_port: 57132,
+  error: null,
+  state: mockAbletonState,
+};
+
+export const mockBootstrap: Bootstrap = {
+  version: "0.1.0-demo",
+  config_root: "C:\\Users\\You\\AppData\\Roaming\\OpenMachina",
+  settings: mockSettings,
+  live: mockLive,
+  profile: mockProfile,
+  hardware: mockHardware,
+  ableton: mockAbleton,
+  midi_ports: ["Maschine MK3 Ctrl MIDI", "Microsoft GS Wavetable Synth"],
+};
+
+export async function loadBootstrap(): Promise<Bootstrap> {
+  if (!isTauri) {
+    return structuredClone(mockBootstrap);
+  }
+  return invoke<Bootstrap>("bootstrap");
+}
+
+export async function saveSettings(settings: AppSettings): Promise<void> {
+  if (!isTauri) return;
+  await invoke("save_settings", { settings });
+}
+
+export async function saveLiveConfig(live: LiveConfig): Promise<void> {
+  if (!isTauri) return;
+  await invoke("save_live_config", { live });
+}
+
+export async function saveProfile(profile: Profile): Promise<void> {
+  if (!isTauri) return;
+  await invoke("save_profile", { profile });
+}
+
+export async function sendAbleton(command: AbletonCommand): Promise<void> {
+  if (!isTauri) return;
+  await invoke("ableton_command", { command });
+}
+
+export async function refreshAbleton(): Promise<void> {
+  if (!isTauri) return;
+  await invoke("refresh_ableton");
+}
+
+export async function getAbletonStatus(): Promise<AbletonSnapshot> {
+  if (!isTauri) return structuredClone(mockAbleton);
+  return invoke<AbletonSnapshot>("get_ableton_status");
+}
+
+export async function refreshHardware(): Promise<HardwareInfo> {
+  if (!isTauri) return structuredClone(mockHardware);
+  return invoke<HardwareInfo>("refresh_hardware");
+}
+
+export async function listMidiPorts(): Promise<string[]> {
+  if (!isTauri) return structuredClone(mockBootstrap.midi_ports);
+  return invoke<string[]>("list_midi_ports");
+}
+
+export async function runLedTest(mode: "all" | "off"): Promise<string> {
+  if (!isTauri) {
+    return mode === "off"
+      ? "Demo: all LEDs cleared"
+      : "Demo: all LEDs and pads set";
+  }
+  return invoke<string>("run_led_test", { mode });
+}
+
+export async function runDisplayTest(pattern: "amber" | "white" | "off"): Promise<string> {
+  if (!isTauri) return `Demo: display pattern '${pattern}' sent`;
+  return invoke<string>("run_display_test", { pattern });
+}
+
+export async function subscribeAbleton(
+  callback: (snapshot: AbletonSnapshot) => void,
+): Promise<UnlistenFn> {
+  if (!isTauri) return () => {};
+  return listen<AbletonSnapshot>("ableton-state", (event) => callback(event.payload));
+}
