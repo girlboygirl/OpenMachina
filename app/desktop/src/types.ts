@@ -166,6 +166,12 @@ export interface AudioSnapshot {
   peak_r: number;
   rms_l: number;
   rms_r: number;
+  momentary_lufs: number;
+  short_term_lufs: number;
+  integrated_lufs: number;
+  range_lu: number;
+  sample_peak_dbfs: number;
+  true_peak_dbtp: number;
   error: string | null;
 }
 

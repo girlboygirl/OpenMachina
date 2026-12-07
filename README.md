@@ -23,6 +23,9 @@ validation still requires the hardware session.
   (`IAudioMeterInformation`) for system-audio reference levels. This remains
   readable while Live owns the MK3 through native ASIO. It is peak-only; deeper
   system-audio metering is a stretch goal.
+- The master tap now also forwards EBU R128 momentary/short-term/integrated
+  loudness, loudness range, sample peak and true peak. The Audio page displays
+  them alongside peak/RMS.
 - Stereo pass-through and the live dashboard on both MK3 displays are confirmed.
 - The reusable `mk3-hardware` crate owns HID discovery, a background input event
   stream and the WinUSB display handle.

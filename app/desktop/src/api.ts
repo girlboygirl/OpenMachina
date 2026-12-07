@@ -194,6 +194,12 @@ const mockAudioStatus: AudioSnapshot = {
   peak_r: 0.68,
   rms_l: 0.35,
   rms_r: 0.32,
+  momentary_lufs: -14.2,
+  short_term_lufs: -15.1,
+  integrated_lufs: -16.0,
+  range_lu: 6.2,
+  sample_peak_dbfs: -1.4,
+  true_peak_dbtp: -0.9,
   error: null,
 };
 

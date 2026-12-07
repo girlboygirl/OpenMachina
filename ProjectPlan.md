@@ -374,6 +374,11 @@ Status as of 2026-12-07.
 - Audio levels were verified both with synthetic OSC packets on 57130 and with
   the live M4L tap. Changing the port to 57140 and back restarted the listener
   and resumed the feed.
+- The M4L master tap now uses Max's `loudness~` for EBU R128 momentary,
+  short-term and integrated LUFS, loudness range, sample peak and true peak.
+  The Rust audio service parses these OSC messages and the Audio page displays
+  them alongside the existing peak/RMS meters. Existing Live sets must replace
+  the loaded tap device to pick up the new analysis.
 - Windows system-audio peak metering via `IAudioMeterInformation` was verified
   while Live held native MK3 ASIO and both Live and system audio were playing.
   The WDM endpoint peak moved independently of the master tap, so the two
@@ -412,7 +417,8 @@ Status as of 2026-12-07.
 
 ### Next implementation steps
 
-1. Add the spectrum/LUFS DSP feed; the current master tap exposes peak/RMS only.
+1. Add the spectrum feed. LUFS, loudness range and true peak are now delivered
+   by the tap; spectrum still needs an FFT/audio-sample path.
 2. Validate the in-process live surface and standalone MIDI bridge together on
    hardware, including mode switching, physical controls and hotplug recovery.
 3. Finish runtime hardening and validate the packaged installer on a clean

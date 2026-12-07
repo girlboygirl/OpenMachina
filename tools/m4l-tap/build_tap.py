@@ -9,6 +9,12 @@ Output messages (30 Hz):
     /mk3/audio/peakR <float>
     /mk3/audio/rmsL  <float>
     /mk3/audio/rmsR  <float>
+    /mk3/audio/lufsM <float>     momentary LUFS (400 ms)
+    /mk3/audio/lufsS <float>     short-term LUFS (3 s)
+    /mk3/audio/lufsI <float>     integrated LUFS
+    /mk3/audio/lra   <float>     loudness range in LU
+    /mk3/audio/peakDb <float>    sample peak in dBFS
+    /mk3/audio/truePeakDb <float> true peak in dBTP
 """
 
 from __future__ import annotations
@@ -30,6 +36,23 @@ def build(output: Path) -> None:
     p.add_line(plugin, plugout, outlet=1, inlet=1)
 
     udpsend = p.add_textbox("udpsend 127.0.0.1 57130")
+
+    # EBU R128 loudness and true-peak analysis. `loudness~ 2` measures the
+    # stereo master pair and reports at roughly 30 Hz.
+    loudness = p.add_textbox("loudness~ 2 @interval 33")
+    p.add_line(plugin, loudness, outlet=0, inlet=0)
+    p.add_line(plugin, loudness, outlet=1, inlet=1)
+    for index, address in enumerate((
+        "/mk3/audio/lufsM",
+        "/mk3/audio/lufsS",
+        "/mk3/audio/lufsI",
+        "/mk3/audio/lra",
+        "/mk3/audio/peakDb",
+        "/mk3/audio/truePeakDb",
+    )):
+        prepend = p.add_textbox(f"prepend {address}")
+        p.add_line(loudness, prepend, outlet=index, inlet=0)
+        p.add_line(prepend, udpsend, outlet=0, inlet=0)
 
     for channel, suffix in enumerate(("L", "R")):
         peak = p.add_textbox("peakamp~ 33")

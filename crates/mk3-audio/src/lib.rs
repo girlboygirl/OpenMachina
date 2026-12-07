@@ -24,6 +24,50 @@ pub struct AudioLevels {
     pub rms_r: f32,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Loudness {
+    pub momentary_lufs: f32,
+    pub short_term_lufs: f32,
+    pub integrated_lufs: f32,
+    pub range_lu: f32,
+    pub sample_peak_dbfs: f32,
+    pub true_peak_dbtp: f32,
+}
+
+impl Default for Loudness {
+    fn default() -> Self {
+        Self {
+            momentary_lufs: -120.0,
+            short_term_lufs: -120.0,
+            integrated_lufs: -120.0,
+            range_lu: 0.0,
+            sample_peak_dbfs: -120.0,
+            true_peak_dbtp: -120.0,
+        }
+    }
+}
+
+impl Loudness {
+    pub fn apply(&mut self, message: &osc::OscMessage) -> bool {
+        let Some(value) = message.floats.first().copied() else {
+            return false;
+        };
+        if !value.is_finite() {
+            return false;
+        }
+        match message.address.as_str() {
+            "/mk3/audio/lufsM" => self.momentary_lufs = value.clamp(-200.0, 20.0),
+            "/mk3/audio/lufsS" => self.short_term_lufs = value.clamp(-200.0, 20.0),
+            "/mk3/audio/lufsI" => self.integrated_lufs = value.clamp(-200.0, 20.0),
+            "/mk3/audio/lra" => self.range_lu = value.clamp(0.0, 100.0),
+            "/mk3/audio/peakDb" => self.sample_peak_dbfs = value.clamp(-200.0, 20.0),
+            "/mk3/audio/truePeakDb" => self.true_peak_dbtp = value.clamp(-200.0, 20.0),
+            _ => return false,
+        }
+        true
+    }
+}
+
 impl AudioLevels {
     pub fn apply(&mut self, message: &osc::OscMessage) -> bool {
         let Some(value) = message.floats.first().copied() else {
@@ -47,6 +91,7 @@ impl AudioLevels {
 #[derive(Debug, Clone)]
 pub struct AudioUpdate {
     pub levels: AudioLevels,
+    pub loudness: Loudness,
     pub stale: bool,
     pub packets: u64,
     pub received: bool,
@@ -64,6 +109,12 @@ impl AudioUpdate {
             peak_r: self.levels.peak_r,
             rms_l: self.levels.rms_l,
             rms_r: self.levels.rms_r,
+            momentary_lufs: self.loudness.momentary_lufs,
+            short_term_lufs: self.loudness.short_term_lufs,
+            integrated_lufs: self.loudness.integrated_lufs,
+            range_lu: self.loudness.range_lu,
+            sample_peak_dbfs: self.loudness.sample_peak_dbfs,
+            true_peak_dbtp: self.loudness.true_peak_dbtp,
             error: self.error.clone(),
         }
     }
@@ -79,6 +130,12 @@ pub struct AudioSnapshot {
     pub peak_r: f32,
     pub rms_l: f32,
     pub rms_r: f32,
+    pub momentary_lufs: f32,
+    pub short_term_lufs: f32,
+    pub integrated_lufs: f32,
+    pub range_lu: f32,
+    pub sample_peak_dbfs: f32,
+    pub true_peak_dbtp: f32,
     pub error: Option<String>,
 }
 
@@ -142,6 +199,12 @@ impl AudioSnapshot {
             peak_r: 0.0,
             rms_l: 0.0,
             rms_r: 0.0,
+            momentary_lufs: -120.0,
+            short_term_lufs: -120.0,
+            integrated_lufs: -120.0,
+            range_lu: 0.0,
+            sample_peak_dbfs: -120.0,
+            true_peak_dbtp: -120.0,
             error: None,
         }
     }
@@ -156,6 +219,12 @@ impl AudioSnapshot {
             peak_r: 0.0,
             rms_l: 0.0,
             rms_r: 0.0,
+            momentary_lufs: -120.0,
+            short_term_lufs: -120.0,
+            integrated_lufs: -120.0,
+            range_lu: 0.0,
+            sample_peak_dbfs: -120.0,
+            true_peak_dbtp: -120.0,
             error,
         }
     }
@@ -164,6 +233,7 @@ impl AudioSnapshot {
 pub struct AudioTap {
     socket: UdpSocket,
     levels: AudioLevels,
+    loudness: Loudness,
     last_packet: Option<Instant>,
     packets: u64,
     buffer: [u8; 2048],
@@ -179,6 +249,7 @@ impl AudioTap {
         Ok(Self {
             socket,
             levels: AudioLevels::default(),
+            loudness: Loudness::default(),
             last_packet: None,
             packets: 0,
             buffer: [0u8; 2048],
@@ -191,12 +262,13 @@ impl AudioTap {
         loop {
             match self.socket.recv_from(&mut self.buffer) {
                 Ok((length, _)) => {
-                    if let Some(message) = osc::parse(&self.buffer[..length])
-                        && self.levels.apply(&message)
-                    {
-                        self.last_packet = Some(Instant::now());
-                        self.packets += 1;
-                        received = true;
+                    if let Some(message) = osc::parse(&self.buffer[..length]) {
+                        let accepted = self.levels.apply(&message) | self.loudness.apply(&message);
+                        if accepted {
+                            self.last_packet = Some(Instant::now());
+                            self.packets += 1;
+                            received = true;
+                        }
                     }
                 }
                 Err(cause) if cause.kind() == std::io::ErrorKind::WouldBlock => break,
@@ -212,6 +284,7 @@ impl AudioTap {
             .is_none_or(|last_packet| last_packet.elapsed() > STALE_AFTER);
         AudioUpdate {
             levels: self.levels,
+            loudness: self.loudness,
             stale,
             packets: self.packets,
             received,
@@ -259,6 +332,25 @@ mod tests {
             floats: vec![f32::NAN],
         }));
         assert_eq!(levels.rms_r, 1.0);
+    }
+
+    #[test]
+    fn applies_loudness_values() {
+        let mut loudness = Loudness::default();
+        assert!(loudness.apply(&osc::OscMessage {
+            address: "/mk3/audio/lufsM".to_string(),
+            floats: vec![-14.2],
+        }));
+        assert!((loudness.momentary_lufs + 14.2).abs() < 0.001);
+        assert!(loudness.apply(&osc::OscMessage {
+            address: "/mk3/audio/truePeakDb".to_string(),
+            floats: vec![-1.0],
+        }));
+        assert!((loudness.true_peak_dbtp + 1.0).abs() < 0.001);
+        assert!(!loudness.apply(&osc::OscMessage {
+            address: "/mk3/audio/lufsM".to_string(),
+            floats: vec![f32::NAN],
+        }));
     }
 
     #[test]

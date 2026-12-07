@@ -4,6 +4,10 @@ import { Badge, Button, Card, Field, Meter, SectionTitle, Stat } from "../compon
 
 const db = (value: number) => (value <= 1.0e-6 ? -120 : 20 * Math.log10(value));
 const dbLabel = (value: number) => `${db(value).toFixed(1)} dBFS`;
+const lufsLabel = (value: number, active: boolean) => (active ? `${value.toFixed(1)} LUFS` : "-");
+const luLabel = (value: number, active: boolean) => (active ? `${value.toFixed(1)} LU` : "-");
+const dbfsLabel = (value: number, active: boolean) => (active ? `${value.toFixed(1)} dBFS` : "-");
+const dbtpLabel = (value: number, active: boolean) => (active ? `${value.toFixed(1)} dBTP` : "-");
 
 export function Audio({
   settings,
@@ -28,6 +32,7 @@ export function Audio({
   const tapTone = !tap.listening ? "bad" : tap.stale ? "warn" : "good";
   const systemLabel = !system.listening ? "Unavailable" : system.peak > 0.0001 ? "Live" : "Silent";
   const systemTone = !system.listening ? "bad" : system.peak > 0.0001 ? "good" : "neutral";
+  const tapActive = !tap.stale;
   const tapLevels = tap.stale
     ? { peak_l: 0, peak_r: 0, rms_l: 0, rms_r: 0 }
     : tap;
@@ -143,9 +148,27 @@ export function Audio({
               />
             </div>
 
+            <SectionTitle title="Loudness" detail="EBU R128" />
+            <dl className="kv">
+              <dt>Momentary</dt>
+              <dd className="mono">{lufsLabel(tap.momentary_lufs, tapActive)}</dd>
+              <dt>Short-term</dt>
+              <dd className="mono">{lufsLabel(tap.short_term_lufs, tapActive)}</dd>
+              <dt>Integrated</dt>
+              <dd className="mono">{lufsLabel(tap.integrated_lufs, tapActive)}</dd>
+              <dt>Loudness range</dt>
+              <dd className="mono">{luLabel(tap.range_lu, tapActive)}</dd>
+              <dt>Sample peak</dt>
+              <dd className="mono">{dbfsLabel(tap.sample_peak_dbfs, tapActive)}</dd>
+              <dt>True peak</dt>
+              <dd className="mono">{dbtpLabel(tap.true_peak_dbtp, tapActive)}</dd>
+            </dl>
+
             <SectionTitle title="Expected OSC messages" detail="29 Hz" />
             <pre className="font-sample" style={{ margin: 0, fontSize: 11, lineHeight: 1.7 }}>
               /mk3/audio/peakL{"\n"}/mk3/audio/peakR{"\n"}/mk3/audio/rmsL{"\n"}/mk3/audio/rmsR
+              {"\n"}/mk3/audio/lufsM{"\n"}/mk3/audio/lufsS{"\n"}/mk3/audio/lufsI
+              {"\n"}/mk3/audio/lra{"\n"}/mk3/audio/peakDb{"\n"}/mk3/audio/truePeakDb
             </pre>
           </div>
         </Card>

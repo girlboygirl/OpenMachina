@@ -159,6 +159,22 @@ native ASIO and the master tap. It does not provide samples, so true RMS, LUFS,
 spectra and per-application metering remain a stretch goal requiring a deeper
 capture path.
 
+## EBU R128 loudness feed ? 2026-12-07
+
+The master tap was extended with Max's built-in `loudness~ 2 @interval 33`:
+
+- momentary LUFS (400 ms)
+- short-term LUFS (3 s)
+- integrated LUFS
+- loudness range in LU
+- sample peak in dBFS
+- true peak in dBTP
+
+The device still passes master audio through unchanged; analysis is added in
+parallel. The Rust audio service parses these OSC values and the Audio page
+shows them alongside peak/RMS. This avoids a separate sample-capture path for
+loudness while keeping native MK3 ASIO.
+
 ## Test assets
 
 - FlexASIO config: `C:\Users\Administrator\FlexASIO.toml`
