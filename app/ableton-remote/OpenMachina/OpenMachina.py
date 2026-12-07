@@ -157,7 +157,7 @@ class OpenMachina(ControlSurface):
 
         self._last_state = 0.0
         self.schedule_message(1, self._poll)
-        self.log_message("OpenMachina remote script started")
+        self.log_message("OpenMachina remote script started (60 Hz meter stream)")
 
     def disconnect(self):
         self._running = False
