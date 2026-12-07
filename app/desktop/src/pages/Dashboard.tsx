@@ -16,6 +16,7 @@ import {
   SectionTitle,
   Stat,
 } from "../components";
+import { volumeLabel } from "../volume";
 
 export function Dashboard({
   bootstrap,
@@ -128,7 +129,7 @@ export function Dashboard({
               <Meter
                 label="Volume"
                 value={selected?.volume ?? 0}
-                valueLabel={`${Math.round((selected?.volume ?? 0) * 100)}%`}
+                valueLabel={volumeLabel(selected?.volume ?? 0)}
                 tone="good"
               />
               <BipolarMeter label="Pan" value={selected?.pan ?? 0} />

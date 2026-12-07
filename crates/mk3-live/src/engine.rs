@@ -51,6 +51,20 @@ const ENCODER_CELLS: usize = 8;
 const PAGE_LED_DIM: u8 = 4;
 const NAV_LED_DIM: u8 = 3;
 
+/// Live mixer-volume fader positions for -70 dB through +6 dB in 1 dB steps.
+/// Derived from Live's own `M4L.api.dB2Value` table, inverted into fader positions.
+const VOLUME_FADER_STEPS: [f32; 77] = [
+    0.000000, 0.002778, 0.005556, 0.008333, 0.011322, 0.014626, 0.017930, 0.021522, 0.025598,
+    0.029674, 0.034894, 0.040217, 0.045652, 0.051111, 0.056667, 0.062273, 0.067955, 0.073721,
+    0.079535, 0.085476, 0.091463, 0.097561, 0.103750, 0.110000, 0.116410, 0.122895, 0.129474,
+    0.136216, 0.143056, 0.150000, 0.157143, 0.164412, 0.171818, 0.179394, 0.187188, 0.195161,
+    0.203333, 0.211724, 0.220357, 0.229286, 0.238518, 0.248077, 0.258000, 0.268333, 0.279130,
+    0.290476, 0.302500, 0.315263, 0.328889, 0.343750, 0.360000, 0.378461, 0.400000, 0.425000,
+    0.450000, 0.475000, 0.500000, 0.525000, 0.550000, 0.575000, 0.600000, 0.625000, 0.650000,
+    0.675000, 0.700000, 0.725000, 0.750000, 0.775000, 0.800000, 0.825000, 0.850000, 0.875000,
+    0.900000, 0.925000, 0.950000, 0.975000, 1.000000,
+];
+
 /// Options for one live-surface run.
 #[derive(Clone)]
 pub struct RunOptions {
@@ -1065,7 +1079,7 @@ fn build_cells(
                     ChannelAction::Volume => {
                         *cell = EncoderCell {
                             label: truncate(&slot.label, 13),
-                            value: format!("{:.2}", track.volume),
+                            value: volume_label(track.volume),
                             fraction: track.volume as f32,
                             active: true,
                             focused: false,
@@ -1125,7 +1139,7 @@ fn build_cells(
                 if let Some(track) = state.tracks.get(track_index) {
                     *cell = EncoderCell {
                         label: truncate(&track.name, 12),
-                        value: format!("{:.2}", track.volume),
+                        value: volume_label(track.volume),
                         fraction: track.volume as f32,
                         active: true,
                         focused: track_index == view.focus,
@@ -1464,6 +1478,51 @@ fn draw_bipolar_bar(canvas: &mut Canvas, x: i32, y: i32, width: i32, height: i32
     canvas.fill_rect(center, y - 2, 2, height + 4, WHITE);
 }
 
+fn volume_db(value: f64) -> f64 {
+    if value <= 0.0 {
+        return f64::NEG_INFINITY;
+    }
+    let value = value.clamp(0.0, 1.0) as f32;
+    match VOLUME_FADER_STEPS.binary_search_by(|probe| {
+        probe
+            .partial_cmp(&value)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    }) {
+        Ok(index) => index as f64 - 70.0,
+        Err(0) => f64::NEG_INFINITY,
+        Err(index) if index >= VOLUME_FADER_STEPS.len() => 6.0,
+        Err(index) => {
+            let lower = VOLUME_FADER_STEPS[index - 1] as f64;
+            let upper = VOLUME_FADER_STEPS[index] as f64;
+            let span = upper - lower;
+            let fraction = if span > 0.0 {
+                (f64::from(value) - lower) / span
+            } else {
+                0.0
+            };
+            ((index - 1) as f64 - 70.0) + fraction
+        }
+    }
+}
+
+fn volume_label(value: f64) -> String {
+    if value <= 0.0 {
+        return "-inf dB".to_string();
+    }
+    let db = volume_db(value);
+    if db <= -69.5 {
+        return "-inf dB".to_string();
+    }
+    if db.abs() < 0.005 {
+        return "0.00 dB".to_string();
+    }
+    if db > 0.0 {
+        format!("+{db:.2} dB")
+    } else {
+        format!("{db:.2} dB")
+    }
+}
+
 fn truncate(value: &str, max: usize) -> String {
     if value.chars().count() <= max {
         value.to_string()
@@ -1632,6 +1691,50 @@ mod tests {
 
         assert!(bridge.commands.lock().unwrap().is_empty());
         assert!(!state.tracks[0].mute);
+    }
+
+    #[test]
+    fn volume_labels_follow_live_fader() {
+        assert_eq!(volume_label(0.0), "-inf dB");
+        assert_eq!(volume_label(0.85), "0.00 dB");
+        assert_eq!(volume_label(0.7), "-6.00 dB");
+        assert_eq!(volume_label(0.55), "-12.00 dB");
+        assert_eq!(volume_label(1.0), "+6.00 dB");
+    }
+
+    #[test]
+    fn volume_labels_fit_encoder_cells() {
+        let canvas = Canvas::mk3();
+        for value in [0.0, 0.55, 0.7, 0.85, 1.0] {
+            let label = volume_label(value);
+            assert!(
+                canvas.text_width(&label, 2) <= 108,
+                "{label} is too wide for a mixer encoder card"
+            );
+        }
+    }
+
+    #[test]
+    fn mixer_cells_show_volume_in_db() {
+        let live = LiveConfig::default();
+        let state = AbletonState {
+            selected_track: 0,
+            tracks: vec![mk3_ableton::TrackState {
+                name: "Kick".to_string(),
+                volume: 0.7,
+                ..mk3_ableton::TrackState::default()
+            }],
+            ..AbletonState::default()
+        };
+        let view = ViewState {
+            page: LivePageKind::Mixer,
+            mixer_screen: MixerScreen::Tracks,
+            device: 0,
+            bank_start: 0,
+            focus: 0,
+        };
+        let cells = build_cells(&state, &view, &live);
+        assert_eq!(cells[0].value, "-6.00 dB");
     }
 
     #[test]
