@@ -19,6 +19,10 @@ validation still requires the hardware session.
 - A Max for Live master tap sends stereo peak/RMS levels over OSC while Live
   keeps using the MK3 ASIO driver. The Tauri host listens on the tap port and
   displays the levels in the Audio page and Dashboard.
+- The Tauri host also reads the Windows render endpoint's peak meter
+  (`IAudioMeterInformation`) for system-audio reference levels. This remains
+  readable while Live owns the MK3 through native ASIO. It is peak-only; deeper
+  system-audio metering is a stretch goal.
 - Stereo pass-through and the live dashboard on both MK3 displays are confirmed.
 - The reusable `mk3-hardware` crate owns HID discovery, a background input event
   stream and the WinUSB display handle.

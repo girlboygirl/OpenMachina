@@ -140,6 +140,25 @@ a full frame per screen. The next optimization is a spectrum feed.
 This makes the master tap the primary audio path. FlexASIO remains an optional
 software-only fallback for users who do not want a device on the Live master.
 
+## System endpoint peak metering ? 2026-12-07
+
+A new path was verified while Live continued to use native MK3 ASIO:
+
+- Windows exposes `IAudioMeterInformation` on render endpoints.
+- Reading the `Main (Maschine MK3 WDM Audio)` endpoint peak does not require
+  opening a WASAPI loopback stream.
+- With Live playing through native ASIO and system audio also playing through
+  the MK3 WDM endpoint, a 10-second probe measured:
+  - WDM Main peak: roughly `0.108?0.147` (`-19.4` to `-16.7 dBFS`)
+  - Ableton master-tap RMS: roughly `0.066 / 0.055` (`-23.6 / -25.2 dBFS`)
+- The WDM peak did not track the Ableton tap, confirming the two sources are
+  independent.
+
+This gives OpenMachina a system-only reference peak meter that coexists with
+native ASIO and the master tap. It does not provide samples, so true RMS, LUFS,
+spectra and per-application metering remain a stretch goal requiring a deeper
+capture path.
+
 ## Test assets
 
 - FlexASIO config: `C:\Users\Administrator\FlexASIO.toml`

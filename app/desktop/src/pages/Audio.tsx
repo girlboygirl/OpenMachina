@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { AppSettings, AudioSnapshot } from "../types";
+import type { AppSettings, AudioState } from "../types";
 import { Badge, Button, Card, Field, Meter, SectionTitle, Stat } from "../components";
 
 const db = (value: number) => (value <= 1.0e-6 ? -120 : 20 * Math.log10(value));
@@ -11,7 +11,7 @@ export function Audio({
   onSave,
 }: {
   settings: AppSettings;
-  status: AudioSnapshot;
+  status: AudioState;
   onSave: (settings: AppSettings) => void;
 }) {
   const [draft, setDraft] = useState(settings);
@@ -22,15 +22,22 @@ export function Audio({
     setDirty(false);
   }, [settings]);
 
-  const signalLabel = !status.listening ? "Offline" : status.stale ? "Waiting" : "Live";
-  const signalTone = !status.listening ? "bad" : status.stale ? "warn" : "good";
-  const levels = status.stale
+  const tap = status.tap;
+  const system = status.system;
+  const tapLabel = !tap.listening ? "Offline" : tap.stale ? "Waiting" : "Live";
+  const tapTone = !tap.listening ? "bad" : tap.stale ? "warn" : "good";
+  const systemLabel = !system.listening ? "Unavailable" : system.peak > 0.0001 ? "Live" : "Silent";
+  const systemTone = !system.listening ? "bad" : system.peak > 0.0001 ? "good" : "neutral";
+  const tapLevels = tap.stale
     ? { peak_l: 0, peak_r: 0, rms_l: 0, rms_r: 0 }
-    : status;
+    : tap;
+  const systemLevels = system.listening
+    ? { peak_l: system.peak_l, peak_r: system.peak_r }
+    : { peak_l: 0, peak_r: 0 };
 
   return (
     <div className="page-grid">
-      <div className="grid-3">
+      <div className="grid-4">
         <Stat
           label="Capture strategy"
           value="Master tap"
@@ -39,9 +46,15 @@ export function Audio({
         />
         <Stat
           label="Tap signal"
-          value={signalLabel}
-          tone={signalTone}
-          detail={status.error ?? `UDP ${status.port} / ${status.packets} packets`}
+          value={tapLabel}
+          tone={tapTone}
+          detail={tap.error ?? `UDP ${tap.port} / ${tap.packets} packets`}
+        />
+        <Stat
+          label="System signal"
+          value={systemLabel}
+          tone={systemTone}
+          detail={system.error ?? system.endpoint ?? "Windows default output"}
         />
         <Stat
           label="Ableton driver"
@@ -51,27 +64,27 @@ export function Audio({
         />
       </div>
 
-      <Card
-        title="Audio monitoring"
-        subtitle="Live peak and RMS levels from the master tap"
-        actions={
-          <>
-            <Badge tone={signalTone}>{signalLabel}</Badge>
-            {dirty && <Badge tone="warn">unsaved</Badge>}
-            <Button
-              variant="primary"
-              disabled={!dirty}
-              onClick={() => {
-                onSave(draft);
-                setDirty(false);
-              }}
-            >
-              Save audio settings
-            </Button>
-          </>
-        }
-      >
-        <div className="grid-2">
+      <div className="grid-2">
+        <Card
+          title="Ableton master tap"
+          subtitle="Peak and RMS from the Max for Live master device"
+          actions={
+            <>
+              <Badge tone={tapTone}>{tapLabel}</Badge>
+              {dirty && <Badge tone="warn">unsaved</Badge>}
+              <Button
+                variant="primary"
+                disabled={!dirty}
+                onClick={() => {
+                  onSave(draft);
+                  setDirty(false);
+                }}
+              >
+                Save audio settings
+              </Button>
+            </>
+          }
+        >
           <div className="vstack">
             <Field
               label="Tap listen port"
@@ -89,12 +102,12 @@ export function Audio({
               />
             </Field>
 
-            {status.error ? (
-              <div className="error-box">{status.error}</div>
-            ) : status.stale ? (
+            {tap.error ? (
+              <div className="error-box">{tap.error}</div>
+            ) : tap.stale ? (
               <div className="notice">
-                Listener ready on UDP {status.port}. Start audio in Live with the OpenMachina Tap
-                on the Master track.
+                Listener ready on UDP {tap.port}. Start audio in Live with the OpenMachina Tap on
+                the Master track.
               </div>
             ) : null}
 
@@ -102,14 +115,14 @@ export function Audio({
             <div className="grid-2">
               <Meter
                 label="L"
-                value={levels.peak_l}
-                valueLabel={dbLabel(levels.peak_l)}
+                value={tapLevels.peak_l}
+                valueLabel={dbLabel(tapLevels.peak_l)}
                 tone="accent"
               />
               <Meter
                 label="R"
-                value={levels.peak_r}
-                valueLabel={dbLabel(levels.peak_r)}
+                value={tapLevels.peak_r}
+                valueLabel={dbLabel(tapLevels.peak_r)}
                 tone="accent"
               />
             </div>
@@ -118,48 +131,94 @@ export function Audio({
             <div className="grid-2">
               <Meter
                 label="L"
-                value={levels.rms_l}
-                valueLabel={dbLabel(levels.rms_l)}
+                value={tapLevels.rms_l}
+                valueLabel={dbLabel(tapLevels.rms_l)}
                 tone="good"
               />
               <Meter
                 label="R"
-                value={levels.rms_r}
-                valueLabel={dbLabel(levels.rms_r)}
+                value={tapLevels.rms_r}
+                valueLabel={dbLabel(tapLevels.rms_r)}
                 tone="good"
               />
             </div>
-          </div>
 
-          <div className="vstack">
             <SectionTitle title="Expected OSC messages" detail="29 Hz" />
             <pre className="font-sample" style={{ margin: 0, fontSize: 11, lineHeight: 1.7 }}>
               /mk3/audio/peakL{"\n"}/mk3/audio/peakR{"\n"}/mk3/audio/rmsL{"\n"}/mk3/audio/rmsR
             </pre>
+          </div>
+        </Card>
+
+        <Card
+          title="System audio (WDM)"
+          subtitle="Windows endpoint peak while Live owns native ASIO"
+          actions={<Badge tone={systemTone}>{systemLabel}</Badge>}
+        >
+          <div className="vstack">
+            <div className="list-row">
+              <div className="list-main">
+                <span className="list-title">Render endpoint</span>
+                <span className="list-sub">{system.endpoint ?? "Windows default output"}</span>
+              </div>
+              <Badge tone={system.listening ? "good" : "bad"}>
+                {system.listening ? "listening" : "offline"}
+              </Badge>
+            </div>
+
+            {system.error ? (
+              <div className="error-box">{system.error}</div>
+            ) : (
+              <div className="notice">
+                This reads the Windows endpoint's peak meter. ASIO audio bypasses the Windows
+                engine, so this is a system-only reference and can coexist with the master tap.
+              </div>
+            )}
+
+            <SectionTitle title="Peak" detail="WDM endpoint" />
+            <div className="grid-2">
+              <Meter
+                label="L"
+                value={systemLevels.peak_l}
+                valueLabel={dbLabel(systemLevels.peak_l)}
+                tone="accent"
+              />
+              <Meter
+                label="R"
+                value={systemLevels.peak_r}
+                valueLabel={dbLabel(systemLevels.peak_r)}
+                tone="accent"
+              />
+            </div>
+
             <div className="notice">
-              The listener is owned by the Tauri process and restarts when the tap port changes.
-              Use `mk3-lab monitor` when you need the hardware display dashboard instead.
+              <strong>Stretch goal:</strong> deeper system-audio metering access for true RMS,
+              LUFS, spectra and per-application levels. Windows endpoint metering exposes peak
+              values only; a sample capture path is still required for those metrics.
             </div>
           </div>
-        </div>
-      </Card>
+        </Card>
+      </div>
 
-      <Card title="Capture paths" subtitle="Why the tap is required">
+      <Card title="Capture paths" subtitle="Why the tap is required for Ableton">
         <dl className="kv">
           <dt>Direct WASAPI loopback</dt>
           <dd>Unavailable while Live holds the MK3 ASIO driver exclusively.</dd>
           <dt>Master insert tap</dt>
           <dd>
-            Chosen primary path. `tools/m4l-tap/OpenMachina Tap.amxd` passes stereo audio and sends
-            peak/RMS over OSC while Live keeps MK3 ASIO.
+            Chosen primary Ableton path. `tools/m4l-tap/OpenMachina Tap.amxd` passes stereo audio
+            and sends peak/RMS over OSC while Live keeps MK3 ASIO.
+          </dd>
+          <dt>Windows WDM meter</dt>
+          <dd>
+            Read-only endpoint peak metering. It works alongside native ASIO and is used for the
+            system reference meters, not as an audio capture stream.
           </dd>
           <dt>FlexASIO fallback</dt>
           <dd>
-            Validated but changes Live's audio driver, removes MK3 inputs and adds roughly 50 ms
-            latency. Not the default.
+            Changes Live's audio driver, removes MK3 inputs and adds roughly 50 ms latency. Not the
+            default.
           </dd>
-          <dt>Spectrum/LUFS</dt>
-          <dd>Next DSP phase; the current tap exposes peak and RMS level values.</dd>
         </dl>
       </Card>
     </div>

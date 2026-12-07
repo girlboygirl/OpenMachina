@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 
 use anyhow::{Result, anyhow};
 use mk3_ableton::AbletonCommand;
-use mk3_audio::AudioSnapshot;
+use mk3_audio::AudioState;
 use mk3_config::Profile;
 use mk3_live::{LiveConfig, LiveSnapshot};
 use tauri::AppHandle;
@@ -22,7 +22,7 @@ pub struct AppState {
     pub ableton_tx: Mutex<Sender<AbletonCommand>>,
     pub live_status: Arc<Mutex<LiveSnapshot>>,
     pub live_service: Mutex<LiveService>,
-    pub audio_status: Arc<Mutex<AudioSnapshot>>,
+    pub audio_status: Arc<Mutex<AudioState>>,
     pub audio_service: Mutex<AudioService>,
 }
 
@@ -46,10 +46,7 @@ impl AppState {
             status.clone(),
             live_status.clone(),
         );
-        let audio_status = Arc::new(Mutex::new(AudioSnapshot::disconnected(
-            settings.audio_tap_port,
-            Some("Starting audio tap listener".to_string()),
-        )));
+        let audio_status = Arc::new(Mutex::new(AudioState::starting(settings.audio_tap_port)));
         let audio_service = AudioService::start(app.clone(), &settings, audio_status.clone());
         Ok(Self {
             paths,

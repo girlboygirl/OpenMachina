@@ -356,12 +356,19 @@ Status as of 2026-12-07.
   and restarts it when the layout or FPS settings change.
 - A live-surface lock file prevents the CLI and desktop host from driving the
   MK3 simultaneously. The host waits for its OSC bridge before opening HID.
-- `crates/mk3-audio` owns the master-tap UDP listener. The Tauri host exposes
-  peak/RMS levels to the Dashboard and Audio page and restarts the listener when
-  the tap port changes.
+- `crates/mk3-audio` owns the master-tap UDP listener and the Windows render
+  endpoint peak meter. The Tauri host exposes both to the Dashboard and Audio
+  page and restarts the tap when its port changes.
 - Audio levels were verified both with synthetic OSC packets on 57130 and with
   the live M4L tap. Changing the port to 57140 and back restarted the listener
   and resumed the feed.
+- Windows system-audio peak metering via `IAudioMeterInformation` was verified
+  while Live held native MK3 ASIO and both Live and system audio were playing.
+  The WDM endpoint peak moved independently of the master tap, so the two
+  sources can be displayed side by side.
+- Stretch goal: investigate deeper system-audio metering access (true RMS, LUFS,
+  spectra and per-application levels). Endpoint metering exposes peak only; a
+  sample capture path is still required for those metrics.
 - The display renderer accepts a custom `.ttf`/`.otf` path from settings and
   validates it before starting the live surface. Embedded IBM Plex Mono remains
   the default.
@@ -396,6 +403,8 @@ Status as of 2026-12-07.
    hardware, including hotplug recovery.
 4. Add installer/bundle packaging, start-minimized handling and final runtime
    hardening.
+5. Stretch: deeper system-audio metering access for RMS, LUFS, spectra and
+   per-application levels beyond the Windows endpoint peak meter.
 
 ### Working artifact layout
 

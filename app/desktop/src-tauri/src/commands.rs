@@ -1,6 +1,6 @@
 use anyhow::Result;
 use mk3_ableton::AbletonCommand;
-use mk3_audio::AudioSnapshot;
+use mk3_audio::AudioState;
 use mk3_config::Profile;
 use mk3_live::{LiveConfig, LiveSnapshot};
 use serde::Serialize;
@@ -21,7 +21,7 @@ pub struct Bootstrap {
     pub hardware: HardwareInfo,
     pub ableton: AbletonSnapshot,
     pub live_status: LiveSnapshot,
-    pub audio_status: AudioSnapshot,
+    pub audio_status: AudioState,
     pub midi_ports: Vec<String>,
 }
 
@@ -182,7 +182,7 @@ pub fn refresh_ableton(state: State<'_, AppState>) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn get_audio_status(state: State<'_, AppState>) -> Result<AudioSnapshot, String> {
+pub fn get_audio_status(state: State<'_, AppState>) -> Result<AudioState, String> {
     Ok(state
         .audio_status
         .lock()

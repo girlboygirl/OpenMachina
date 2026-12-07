@@ -1,6 +1,12 @@
-//! Audio-tap levels and OSC listener.
+//! Audio-tap levels, system endpoint metering and OSC listener.
 
 mod osc;
+
+#[cfg(windows)]
+mod system;
+
+#[cfg(windows)]
+pub use system::{SystemEndpoint, SystemMeter, SystemPeak, list_endpoints};
 
 use std::net::UdpSocket;
 use std::time::{Duration, Instant};
@@ -74,6 +80,55 @@ pub struct AudioSnapshot {
     pub rms_l: f32,
     pub rms_r: f32,
     pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SystemSnapshot {
+    pub listening: bool,
+    pub endpoint: Option<String>,
+    pub peak: f32,
+    pub peak_l: f32,
+    pub peak_r: f32,
+    pub error: Option<String>,
+}
+
+impl SystemSnapshot {
+    pub fn listening(endpoint: String) -> Self {
+        Self {
+            listening: true,
+            endpoint: Some(endpoint),
+            peak: 0.0,
+            peak_l: 0.0,
+            peak_r: 0.0,
+            error: None,
+        }
+    }
+
+    pub fn disconnected(error: Option<String>) -> Self {
+        Self {
+            listening: false,
+            endpoint: None,
+            peak: 0.0,
+            peak_l: 0.0,
+            peak_r: 0.0,
+            error,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AudioState {
+    pub tap: AudioSnapshot,
+    pub system: SystemSnapshot,
+}
+
+impl AudioState {
+    pub fn starting(port: u16) -> Self {
+        Self {
+            tap: AudioSnapshot::disconnected(port, Some("Starting audio tap listener".to_string())),
+            system: SystemSnapshot::disconnected(Some("Starting Windows system meter".to_string())),
+        }
+    }
 }
 
 impl AudioSnapshot {

@@ -3,7 +3,7 @@ import type {
   AbletonCommand,
   AbletonSnapshot,
   AppSettings,
-  AudioSnapshot,
+  AudioState,
   Bootstrap,
   LiveConfig,
   LiveSnapshot,
@@ -58,7 +58,7 @@ const pageMeta: Record<PageId, { title: string; subtitle: string }> = {
   live: { title: "Live Pages", subtitle: "Editable page order and encoder assignments" },
   midi: { title: "MIDI Profiles", subtitle: "Standalone MIDI mapping for MK3 controls" },
   display: { title: "Display", subtitle: "Typeface, refresh and screen tests" },
-  audio: { title: "Audio", subtitle: "Master tap, capture strategy and DSP direction" },
+  audio: { title: "Audio", subtitle: "Master tap, system reference and DSP direction" },
   settings: { title: "Settings", subtitle: "Ports, startup and configuration storage" },
 };
 
@@ -75,7 +75,7 @@ export default function App() {
   const [bootstrap, setBootstrap] = useState<Bootstrap | null>(null);
   const [ableton, setAbleton] = useState<AbletonSnapshot | null>(null);
   const [liveStatus, setLiveStatus] = useState<LiveSnapshot | null>(null);
-  const [audioStatus, setAudioStatus] = useState<AudioSnapshot | null>(null);
+  const [audioStatus, setAudioStatus] = useState<AudioState | null>(null);
   const [page, setPageState] = useState<PageId>(() => pageFromHash());
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<Toast>(null);
