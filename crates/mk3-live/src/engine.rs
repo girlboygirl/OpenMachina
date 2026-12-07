@@ -51,6 +51,7 @@ const ENCODER_CELLS: usize = 8;
 const PAGE_LED_DIM: u8 = 4;
 const NAV_LED_DIM: u8 = 4;
 const SELECTION_HOLD: Duration = Duration::from_millis(500);
+const DEVICE_TOGGLE_HOLD: Duration = Duration::from_millis(500);
 
 /// Live mixer-volume fader positions for -70 dB through +6 dB in 1 dB steps.
 /// Derived from Live's own `M4L.api.dB2Value` table, inverted into fader positions.
@@ -139,6 +140,14 @@ struct SelectionHold {
     until: Instant,
 }
 
+#[derive(Clone, Copy)]
+struct DeviceToggleHold {
+    track: i32,
+    device: usize,
+    enabled: bool,
+    until: Instant,
+}
+
 struct ViewState {
     page: LivePageKind,
     mixer_screen: MixerScreen,
@@ -146,6 +155,7 @@ struct ViewState {
     bank_start: usize,
     focus: usize,
     selection_hold: Option<SelectionHold>,
+    device_toggle_hold: Option<DeviceToggleHold>,
 }
 
 impl ViewState {
@@ -157,6 +167,7 @@ impl ViewState {
             bank_start: 0,
             focus: 0,
             selection_hold: None,
+            device_toggle_hold: None,
         }
     }
 
@@ -229,6 +240,49 @@ fn reconcile_selection(
     }
 }
 
+fn reconcile_device_toggle(
+    next: &mut AbletonState,
+    hold: &mut Option<DeviceToggleHold>,
+    now: Instant,
+) {
+    let Some(active) = *hold else {
+        return;
+    };
+    if next.selected_track != active.track {
+        *hold = None;
+        return;
+    }
+    let Some(device) = next.devices.get(active.device) else {
+        *hold = None;
+        return;
+    };
+    let Some(parameter) = device
+        .parameters
+        .iter()
+        .find(|parameter| parameter.name == "Device On")
+    else {
+        *hold = None;
+        return;
+    };
+    let remote_enabled = parameter.value >= 0.5;
+    if remote_enabled == active.enabled {
+        *hold = None;
+        return;
+    }
+    if now < active.until {
+        if let Some(parameter) = next.devices.get_mut(active.device).and_then(|device| {
+            device
+                .parameters
+                .iter_mut()
+                .find(|parameter| parameter.name == "Device On")
+        }) {
+            parameter.value = if active.enabled { 1.0 } else { 0.0 };
+        }
+    } else {
+        *hold = None;
+    }
+}
+
 pub fn run(bridge: Arc<dyn AbletonBridge>, live: LiveConfig, options: RunOptions) -> Result<()> {
     live.validate()?;
     let _lock = Mk3Lock::acquire()?;
@@ -295,7 +349,9 @@ pub fn run(bridge: Arc<dyn AbletonBridge>, live: LiveConfig, options: RunOptions
         }
 
         if let Some(mut next) = bridge.take_state() {
-            reconcile_selection(&state, &mut next, &mut view.selection_hold, Instant::now());
+            let now = Instant::now();
+            reconcile_selection(&state, &mut next, &mut view.selection_hold, now);
+            reconcile_device_toggle(&mut next, &mut view.device_toggle_hold, now);
             let preserve = last_encoder.elapsed() < Duration::from_millis(400)
                 && next.selected_track == state.selected_track;
             let local_track = state.selected_track().cloned();
@@ -590,25 +646,30 @@ fn handle_input(
                     .saturating_add(1)
                     .min(state.devices.len().saturating_sub(1));
             } else if name == "d8" {
-                if let Some(device) = state.devices.get_mut(view.device) {
-                    let enabled = device
-                        .parameters
-                        .iter()
-                        .find(|parameter| parameter.name == "Device On")
-                        .map(|parameter| parameter.value < 0.5)
-                        .unwrap_or(true);
-                    bridge.send(AbletonCommand::SetDeviceOn {
-                        device: view.device,
-                        enabled,
-                    })?;
-                    if let Some(parameter) = device
-                        .parameters
-                        .iter_mut()
-                        .find(|parameter| parameter.name == "Device On")
-                    {
-                        parameter.value = if enabled { 1.0 } else { 0.0 };
-                    }
-                }
+                let track = state.selected_track;
+                let device_index = view.device;
+                let Some(device) = state.devices.get_mut(device_index) else {
+                    return Ok(());
+                };
+                let Some(parameter) = device
+                    .parameters
+                    .iter_mut()
+                    .find(|parameter| parameter.name == "Device On")
+                else {
+                    return Ok(());
+                };
+                let enabled = parameter.value < 0.5;
+                bridge.send(AbletonCommand::SetDeviceOn {
+                    device: device_index,
+                    enabled,
+                })?;
+                parameter.value = if enabled { 1.0 } else { 0.0 };
+                view.device_toggle_hold = Some(DeviceToggleHold {
+                    track,
+                    device: device_index,
+                    enabled,
+                    until: Instant::now() + DEVICE_TOGGLE_HOLD,
+                });
             } else if name == "scene" {
                 bridge.send(AbletonCommand::LaunchScene { scene: 0 })?;
             }
@@ -1756,6 +1817,7 @@ mod tests {
             bank_start: 0,
             focus: 0,
             selection_hold: None,
+            device_toggle_hold: None,
         };
 
         handle_encoder(
@@ -1801,6 +1863,7 @@ mod tests {
             bank_start: 0,
             focus: 0,
             selection_hold: None,
+            device_toggle_hold: None,
         };
 
         handle_encoder(
@@ -1906,6 +1969,7 @@ mod tests {
             bank_start: 0,
             focus: 0,
             selection_hold: None,
+            device_toggle_hold: None,
         };
         let cells = build_cells(&state, &view, &live);
         assert_eq!(cells[0].value, " -6.0 dB");
@@ -1964,6 +2028,115 @@ mod tests {
         reconcile_selection(&state, &mut next, &mut hold, now + Duration::from_millis(1));
         assert_eq!(next.selected_track, 1);
         assert!(hold.is_none());
+    }
+
+    #[test]
+    fn device_toggle_hold_rejects_stale_state() {
+        let now = Instant::now();
+        let mut next = AbletonState {
+            selected_track: 0,
+            devices: vec![device_with_power(false)],
+            ..AbletonState::default()
+        };
+        let mut hold = Some(DeviceToggleHold {
+            track: 0,
+            device: 0,
+            enabled: true,
+            until: now + Duration::from_millis(500),
+        });
+
+        reconcile_device_toggle(&mut next, &mut hold, now);
+        assert_eq!(device_power(&next, 0), 1.0);
+        assert!(hold.is_some());
+
+        next.devices[0] = device_with_power(true);
+        reconcile_device_toggle(&mut next, &mut hold, now + Duration::from_millis(100));
+        assert_eq!(device_power(&next, 0), 1.0);
+        assert!(hold.is_none());
+    }
+
+    #[test]
+    fn expired_device_toggle_hold_accepts_remote() {
+        let now = Instant::now();
+        let mut next = AbletonState {
+            selected_track: 0,
+            devices: vec![device_with_power(false)],
+            ..AbletonState::default()
+        };
+        let mut hold = Some(DeviceToggleHold {
+            track: 0,
+            device: 0,
+            enabled: true,
+            until: now,
+        });
+
+        reconcile_device_toggle(&mut next, &mut hold, now + Duration::from_millis(1));
+        assert_eq!(device_power(&next, 0), 0.0);
+        assert!(hold.is_none());
+    }
+
+    #[test]
+    fn d8_toggles_device_and_starts_hold() {
+        let bridge = TestBridge {
+            commands: Mutex::new(Vec::new()),
+        };
+        let live = LiveConfig::default();
+        let mut state = AbletonState {
+            selected_track: 0,
+            devices: vec![device_with_power(true)],
+            ..AbletonState::default()
+        };
+        let mut pending = PendingMixer::default();
+        let mut view = ViewState::new(&live);
+        view.page = LivePageKind::Device;
+        view.device = 0;
+
+        handle_input(
+            &bridge,
+            &live,
+            &mut state,
+            &mut pending,
+            &mut view,
+            InputEvent::Button {
+                name: "d8".to_string(),
+                pressed: true,
+            },
+        )
+        .unwrap();
+
+        assert_eq!(device_power(&state, 0), 0.0);
+        assert_eq!(
+            view.device_toggle_hold.map(|hold| hold.enabled),
+            Some(false)
+        );
+        assert!(matches!(
+            bridge.commands.lock().unwrap().first(),
+            Some(AbletonCommand::SetDeviceOn {
+                device: 0,
+                enabled: false
+            })
+        ));
+    }
+
+    fn device_with_power(enabled: bool) -> mk3_ableton::DeviceState {
+        mk3_ableton::DeviceState {
+            parameters: vec![mk3_ableton::ParameterState {
+                name: "Device On".to_string(),
+                value: if enabled { 1.0 } else { 0.0 },
+                min: 0.0,
+                max: 1.0,
+            }],
+            ..mk3_ableton::DeviceState::default()
+        }
+    }
+
+    fn device_power(state: &AbletonState, index: usize) -> f64 {
+        state.devices[index]
+            .parameters
+            .iter()
+            .find(|parameter| parameter.name == "Device On")
+            .unwrap()
+            .value
     }
 
     #[test]
