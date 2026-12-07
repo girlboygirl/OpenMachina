@@ -11,6 +11,8 @@ import type {
   Profile,
 } from "./types";
 import {
+  getAudioStatus,
+  getLiveStatus,
   isTauri,
   listMidiPorts,
   loadBootstrap,
@@ -200,13 +202,19 @@ export default function App() {
   async function handleRefresh() {
     setRefreshing(true);
     try {
-      const hardware = await refreshHardware();
-      const midi_ports = await listMidiPorts();
+      const [hardware, midi_ports, live, audio] = await Promise.all([
+        refreshHardware(),
+        listMidiPorts(),
+        getLiveStatus(),
+        getAudioStatus(),
+      ]);
       setBootstrap((current) =>
         current ? { ...current, hardware, midi_ports } : current,
       );
+      setLiveStatus(live);
+      setAudioStatus(audio);
       await refreshAbleton();
-      notify("success", "Hardware and Ableton status refreshed");
+      notify("success", "Hardware, live surface and audio status refreshed");
     } catch (cause) {
       notify("error", String(cause));
     } finally {

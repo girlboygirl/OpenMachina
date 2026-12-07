@@ -1,10 +1,12 @@
+use std::fs;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use anyhow::{Result, anyhow};
+use anyhow::{Context, Result, anyhow};
 use mk3_ableton::{AbletonCommand, AbletonState};
 use mk3_live::{AbletonBridge, LiveConfig, LiveSnapshot, LiveStatusSink, RunOptions};
 use tauri::{AppHandle, Emitter};
@@ -64,6 +66,15 @@ impl LiveService {
         let ableton_ready = ableton_status.clone();
         let bridge = Arc::new(ServiceBridge::new(ableton_commands, ableton_status));
         let fps = settings.display_fps;
+        let font_bytes = match load_font(&settings.display_font) {
+            Ok(font_bytes) => font_bytes,
+            Err(error) => {
+                let mut snapshot = LiveSnapshot::stopped();
+                snapshot.error = Some(format!("{error:#}"));
+                publish(&app, &status, snapshot);
+                return Self { stop, handle: None };
+            }
+        };
 
         let handle = thread::Builder::new()
             .name("openmachina-live".to_string())
@@ -95,6 +106,7 @@ impl LiveService {
                     let options = RunOptions {
                         fps,
                         no_display: false,
+                        font_bytes: font_bytes.clone(),
                         stop: thread_stop.clone(),
                         max_duration: None,
                         on_status: Some(sink.clone()),
@@ -150,4 +162,17 @@ pub fn publish(app: &AppHandle, status: &Arc<Mutex<LiveSnapshot>>, snapshot: Liv
         *guard = snapshot.clone();
     }
     let _ = app.emit("live-state", &snapshot);
+}
+
+fn load_font(display_font: &str) -> Result<Option<Vec<u8>>> {
+    let value = display_font.trim();
+    if value.is_empty() || value.eq_ignore_ascii_case("IBM Plex Mono (embedded)") {
+        return Ok(None);
+    }
+    let path = PathBuf::from(value);
+    let bytes = fs::read(&path)
+        .with_context(|| format!("failed to read display font {}", path.display()))?;
+    mk3_display::validate_font(&bytes)
+        .map_err(|_| anyhow!("invalid display font {}", path.display()))?;
+    Ok(Some(bytes))
 }

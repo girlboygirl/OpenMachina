@@ -94,7 +94,10 @@ export function Settings({
               }
             />
           </Field>
-          <Field label="Display typeface">
+          <Field
+            label="Display typeface"
+            hint="Embedded IBM Plex Mono by default, or an absolute .ttf/.otf path."
+          >
             <input
               value={draft.display_font}
               onChange={(event) => update({ ...draft, display_font: event.target.value })}

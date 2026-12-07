@@ -2469,6 +2469,7 @@ dependencies = [
  "mk3-ableton",
  "mk3-audio",
  "mk3-config",
+ "mk3-display",
  "mk3-hardware",
  "mk3-live",
  "mk3-palette",

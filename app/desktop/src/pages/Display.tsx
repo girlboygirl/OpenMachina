@@ -56,7 +56,7 @@ export function Display({
             </Field>
             <Field
               label="Typeface"
-              hint="Embedded IBM Plex Mono is the current renderer default. Custom font loading is planned for the shell."
+              hint="Embedded IBM Plex Mono by default, or an absolute path to a .ttf/.otf file. Changing it restarts the live surface."
             >
               <input
                 type="text"

@@ -54,6 +54,7 @@ const NAV_LED_DIM: u8 = 3;
 pub struct RunOptions {
     pub fps: u32,
     pub no_display: bool,
+    pub font_bytes: Option<Vec<u8>>,
     pub stop: Arc<std::sync::atomic::AtomicBool>,
     pub max_duration: Option<Duration>,
     pub on_status: Option<LiveStatusSink>,
@@ -64,6 +65,7 @@ impl Default for RunOptions {
         Self {
             fps: 15,
             no_display: false,
+            font_bytes: None,
             stop: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             max_duration: None,
             on_status: None,
@@ -153,8 +155,16 @@ pub fn run(bridge: Arc<dyn AbletonBridge>, live: LiveConfig, options: RunOptions
             }
         }
     };
-    let mut left = Canvas::mk3();
-    let mut right = Canvas::mk3();
+    let mut left = match options.font_bytes.as_deref() {
+        Some(font_bytes) => Canvas::mk3_with_font(font_bytes)
+            .map_err(|_| anyhow::anyhow!("invalid display font"))?,
+        None => Canvas::mk3(),
+    };
+    let mut right = match options.font_bytes.as_deref() {
+        Some(font_bytes) => Canvas::mk3_with_font(font_bytes)
+            .map_err(|_| anyhow::anyhow!("invalid display font"))?,
+        None => Canvas::mk3(),
+    };
 
     let mut state = AbletonState::default();
     let mut have_state = false;

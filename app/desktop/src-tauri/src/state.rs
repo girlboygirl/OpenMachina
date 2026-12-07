@@ -94,6 +94,12 @@ impl AppState {
             self.ableton_status.clone(),
             self.live_status.clone(),
         );
+        let snapshot = self
+            .live_status
+            .lock()
+            .map_err(|_| anyhow!("live status lock poisoned"))?
+            .clone();
+        live_service::publish(app, &self.live_status, snapshot);
         Ok(())
     }
 

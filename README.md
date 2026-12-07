@@ -36,8 +36,9 @@ validation still requires the hardware session.
 - `mk3-lab live` turns the MK3 into an Ableton control surface with Channel,
   Device and Mixer pages, labelled encoder strips, transport, track selection,
   clip launching, volume/pan/sends/device parameters and a two-screen dashboard.
-- The display renderer uses embedded IBM Plex Mono via `ab_glyph`; the font is
-  intended to become configurable in the desktop shell.
+- The display renderer uses embedded IBM Plex Mono via `ab_glyph` by default.
+  The desktop shell can point it at an absolute `.ttf`/`.otf` path; the live
+  surface restarts and falls back to an error state if the font cannot load.
 - `app/desktop` is a Tauri 2 + React shell with Dashboard, Hardware, Ableton,
   Live Pages, MIDI Profiles, Display, Audio and Settings views. It persists
   settings, profiles and the editable live layout under `%APPDATA%\OpenMachina`.

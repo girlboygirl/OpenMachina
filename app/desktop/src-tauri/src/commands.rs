@@ -99,7 +99,9 @@ pub fn save_settings(
         .settings
         .lock()
         .map_err(|_| "settings lock poisoned".to_string())? = settings.clone();
-    if previous.display_fps != settings.display_fps {
+    if previous.display_fps != settings.display_fps
+        || previous.display_font != settings.display_font
+    {
         state.restart_live(&app).map_err(text)?;
     }
     if previous.audio_tap_port != settings.audio_tap_port {

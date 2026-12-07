@@ -48,7 +48,8 @@ indexed palette, so the pad and navigation colours track the shared palette.
   smaller than 12 px.
 - MK3 displays: IBM Plex Mono, embedded at
   `crates/mk3-display/assets/IBMPlexMono-Regular.ttf`; the canvas maps scale
-  1/2/3 to 10/20/30 px. Font choice will become configurable in the shell.
+  1/2/3 to 10/20/30 px. The shell can load an absolute `.ttf`/`.otf` path; the
+  embedded IBM Plex Mono remains the default and fallback.
 - Device buttons that carry functional labels are at least 11 px in the shell;
   no 10 px functional text.
 

@@ -362,6 +362,9 @@ Status as of 2026-12-07.
 - Audio levels were verified both with synthetic OSC packets on 57130 and with
   the live M4L tap. Changing the port to 57140 and back restarted the listener
   and resumed the feed.
+- The display renderer accepts a custom `.ttf`/`.otf` path from settings and
+  validates it before starting the live surface. Embedded IBM Plex Mono remains
+  the default.
 - The native shell was launched with the in-process live surface: it acquired
   the MK3, applied the saved layout, received Ableton state, restarted after a
   page-name change, and stopped/started cleanly. Physical-control and display
@@ -386,16 +389,13 @@ Status as of 2026-12-07.
 
 ### Next implementation steps
 
-1. Spectrum feed from the master tap and the remaining DSP metrics (true peak,
-   LUFS, stereo correlation).
-2. Verify display hotplug recovery with the monitor reconnection loop.
-3. Verify the full MK3 live mapping with a populated Live set (clips, devices,
-   multiple tracks).
-4. Add configurable live mappings, mute/solo shortcuts and pad colour feedback.
-5. Virtual MIDI routing helper (or document loopMIDI) for the standalone MIDI
-   bridge.
-6. Add the spectrum/LUFS DSP feed and validate the shell, live surface and audio
-   levels together on hardware.
+1. Add the spectrum/LUFS DSP feed; the current master tap exposes peak/RMS only.
+2. Run the standalone MIDI mapping service inside the Tauri host, with a clear
+   mode switch against the live surface.
+3. Validate the in-process live surface's physical controls and MK3 displays on
+   hardware, including hotplug recovery.
+4. Add installer/bundle packaging, start-minimized handling and final runtime
+   hardening.
 
 ### Working artifact layout
 

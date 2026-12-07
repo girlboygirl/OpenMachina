@@ -1,5 +1,6 @@
 //! `mk3-lab live` — CLI wrapper around the reusable live-surface engine.
 
+use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
@@ -27,6 +28,9 @@ pub struct Args {
     /// Live layout JSON; defaults to `%APPDATA%\OpenMachina\live.json` when present.
     #[arg(long)]
     pub live_config: Option<PathBuf>,
+    /// Custom TrueType/OpenType display font; defaults to embedded IBM Plex Mono.
+    #[arg(long)]
+    pub font: Option<PathBuf>,
     /// Stop after this many seconds (default: run until Ctrl+C).
     #[arg(long)]
     pub seconds: Option<u64>,
@@ -50,6 +54,13 @@ pub fn run(args: Args) -> Result<()> {
     let client = AbletonClient::new(args.control_port, args.feedback_port)
         .context("failed to create Ableton client")?;
     let live = load_config(args.live_config)?;
+    let font_bytes = args
+        .font
+        .as_ref()
+        .map(|path| {
+            fs::read(path).with_context(|| format!("failed to read font {}", path.display()))
+        })
+        .transpose()?;
     let last = Arc::new(Mutex::new(String::new()));
     let printer: LiveStatusSink = Arc::new(move |snapshot| {
         let line = format!("[LIVE] {}", snapshot.summary());
@@ -68,6 +79,7 @@ pub fn run(args: Args) -> Result<()> {
         RunOptions {
             fps: args.fps,
             no_display: args.no_display,
+            font_bytes,
             stop: Arc::new(AtomicBool::new(false)),
             max_duration: args.seconds.map(Duration::from_secs),
             on_status: Some(printer),

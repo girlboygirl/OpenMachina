@@ -36,9 +36,22 @@ pub struct Canvas {
 
 impl Canvas {
     pub fn new(width: usize, height: usize) -> Self {
-        let font = FontVec::try_from_vec(FONT_BYTES.to_vec())
-            .expect("embedded IBM Plex Mono font must be valid");
-        Self {
+        Self::with_font(width, height, FONT_BYTES)
+            .expect("embedded IBM Plex Mono font must be valid")
+    }
+
+    pub fn mk3() -> Self {
+        Self::new(DISPLAY_WIDTH, DISPLAY_HEIGHT)
+    }
+
+    /// Create a canvas with a custom TrueType/OpenType font.
+    pub fn with_font(
+        width: usize,
+        height: usize,
+        font_bytes: &[u8],
+    ) -> Result<Self, ab_glyph::InvalidFont> {
+        let font = FontVec::try_from_vec(font_bytes.to_vec())?;
+        Ok(Self {
             width,
             height,
             pixels: vec![0; width * height],
@@ -46,11 +59,11 @@ impl Canvas {
             sent_valid: false,
             font,
             glyphs: RefCell::new(HashMap::new()),
-        }
+        })
     }
 
-    pub fn mk3() -> Self {
-        Self::new(DISPLAY_WIDTH, DISPLAY_HEIGHT)
+    pub fn mk3_with_font(font_bytes: &[u8]) -> Result<Self, ab_glyph::InvalidFont> {
+        Self::with_font(DISPLAY_WIDTH, DISPLAY_HEIGHT, font_bytes)
     }
 
     pub fn pixels(&self) -> &[u16] {
@@ -307,6 +320,11 @@ struct TileRun {
     th: usize,
 }
 
+/// Validate a font without constructing a canvas.
+pub fn validate_font(font_bytes: &[u8]) -> Result<(), ab_glyph::InvalidFont> {
+    FontVec::try_from_vec(font_bytes.to_vec()).map(|_| ())
+}
+
 fn decode_rgb565(color: u16) -> (u8, u8, u8) {
     let red = ((color >> 11) & 0x1f) as u8;
     let green = ((color >> 5) & 0x3f) as u8;
@@ -438,5 +456,17 @@ mod tests {
         assert_eq!(rects.len(), 1);
         assert_eq!(rects[0].w, 64);
         assert_eq!(rects[0].h, 32);
+    }
+
+    #[test]
+    fn embedded_font_loads() {
+        Canvas::mk3_with_font(FONT_BYTES).unwrap();
+        validate_font(FONT_BYTES).unwrap();
+    }
+
+    #[test]
+    fn invalid_font_is_rejected() {
+        assert!(Canvas::mk3_with_font(b"not a font").is_err());
+        assert!(validate_font(b"not a font").is_err());
     }
 }
