@@ -42,6 +42,14 @@ FEEDBACK_PORT = 57132
 STATE_INTERVAL = 0.1
 
 
+def _meter_value(track, name):
+    """Return a track meter when the track type exposes one."""
+    try:
+        return float(getattr(track, name))
+    except Exception:
+        return 0.0
+
+
 def _osc_string(value):
     data = value.encode("utf-8") + b"\0"
     return data + b"\0" * ((4 - len(data) % 4) % 4)
@@ -357,9 +365,9 @@ class OpenMachina(ControlSurface):
             "solo": bool(track.solo),
             "sends": sends,
             "clips": clips,
-            "output_meter_level": float(getattr(track, "output_meter_level", 0.0)),
-            "output_meter_left": float(getattr(track, "output_meter_left", 0.0)),
-            "output_meter_right": float(getattr(track, "output_meter_right", 0.0)),
+            "output_meter_level": _meter_value(track, "output_meter_level"),
+            "output_meter_left": _meter_value(track, "output_meter_left"),
+            "output_meter_right": _meter_value(track, "output_meter_right"),
         }
 
     def _device_state(self, device):
