@@ -1,0 +1,88 @@
+// Generated from crates/mk3-protocol/assets/maschine_mk3_config.json.
+// 18 MK3 LED hues at four brightness levels; the wire value is colour * 4 + intensity.
+
+export interface LedPaletteEntry {
+  index: number;
+  name: string;
+  intensity: string;
+  hex: string;
+}
+
+export const LED_PALETTE: readonly LedPaletteEntry[] = [
+  { index: 0, name: "Off", intensity: "Dim", hex: "#000000" },
+  { index: 1, name: "Off", intensity: "Low", hex: "#000000" },
+  { index: 2, name: "Off", intensity: "Medium", hex: "#000000" },
+  { index: 3, name: "Off", intensity: "Bright", hex: "#000000" },
+  { index: 4, name: "Red", intensity: "Dim", hex: "#200000" },
+  { index: 5, name: "Red", intensity: "Low", hex: "#400000" },
+  { index: 6, name: "Red", intensity: "Medium", hex: "#ff0000" },
+  { index: 7, name: "Red", intensity: "Bright", hex: "#ff2010" },
+  { index: 8, name: "Orange", intensity: "Dim", hex: "#201000" },
+  { index: 9, name: "Orange", intensity: "Low", hex: "#401000" },
+  { index: 10, name: "Orange", intensity: "Medium", hex: "#ff2000" },
+  { index: 11, name: "Orange", intensity: "Bright", hex: "#ff4020" },
+  { index: 12, name: "Light Orange", intensity: "Dim", hex: "#203008" },
+  { index: 13, name: "Light Orange", intensity: "Low", hex: "#404000" },
+  { index: 14, name: "Light Orange", intensity: "Medium", hex: "#ff6000" },
+  { index: 15, name: "Light Orange", intensity: "Bright", hex: "#ff8030" },
+  { index: 16, name: "Warm Yellow", intensity: "Dim", hex: "#283800" },
+  { index: 17, name: "Warm Yellow", intensity: "Low", hex: "#406000" },
+  { index: 18, name: "Warm Yellow", intensity: "Medium", hex: "#ffe000" },
+  { index: 19, name: "Warm Yellow", intensity: "Bright", hex: "#80ff40" },
+  { index: 20, name: "Yellow", intensity: "Dim", hex: "#182800" },
+  { index: 21, name: "Yellow", intensity: "Low", hex: "#60b000" },
+  { index: 22, name: "Yellow", intensity: "Medium", hex: "#60ff00" },
+  { index: 23, name: "Yellow", intensity: "Bright", hex: "#70ff40" },
+  { index: 24, name: "Lime", intensity: "Dim", hex: "#102800" },
+  { index: 25, name: "Lime", intensity: "Low", hex: "#387000" },
+  { index: 26, name: "Lime", intensity: "Medium", hex: "#48ff00" },
+  { index: 27, name: "Lime", intensity: "Bright", hex: "#40ff40" },
+  { index: 28, name: "Green", intensity: "Dim", hex: "#002800" },
+  { index: 29, name: "Green", intensity: "Low", hex: "#006000" },
+  { index: 30, name: "Green", intensity: "Medium", hex: "#00ff00" },
+  { index: 31, name: "Green", intensity: "Bright", hex: "#30ff30" },
+  { index: 32, name: "Mint", intensity: "Dim", hex: "#002810" },
+  { index: 33, name: "Mint", intensity: "Low", hex: "#007020" },
+  { index: 34, name: "Mint", intensity: "Medium", hex: "#00ff30" },
+  { index: 35, name: "Mint", intensity: "Bright", hex: "#38ff28" },
+  { index: 36, name: "Cyan", intensity: "Dim", hex: "#002828" },
+  { index: 37, name: "Cyan", intensity: "Low", hex: "#007060" },
+  { index: 38, name: "Cyan", intensity: "Medium", hex: "#00ffe2" },
+  { index: 39, name: "Cyan", intensity: "Bright", hex: "#40ffff" },
+  { index: 40, name: "Turquoise", intensity: "Dim", hex: "#001830" },
+  { index: 41, name: "Turquoise", intensity: "Low", hex: "#004070" },
+  { index: 42, name: "Turquoise", intensity: "Medium", hex: "#0060ff" },
+  { index: 43, name: "Turquoise", intensity: "Bright", hex: "#28a0ff" },
+  { index: 44, name: "Blue", intensity: "Dim", hex: "#000028" },
+  { index: 45, name: "Blue", intensity: "Low", hex: "#000080" },
+  { index: 46, name: "Blue", intensity: "Medium", hex: "#0000ff" },
+  { index: 47, name: "Blue", intensity: "Bright", hex: "#2868ff" },
+  { index: 48, name: "Plum", intensity: "Dim", hex: "#08002c" },
+  { index: 49, name: "Plum", intensity: "Low", hex: "#200080" },
+  { index: 50, name: "Plum", intensity: "Medium", hex: "#2800ff" },
+  { index: 51, name: "Plum", intensity: "Bright", hex: "#3058ff" },
+  { index: 52, name: "Violet", intensity: "Dim", hex: "#180028" },
+  { index: 53, name: "Violet", intensity: "Low", hex: "#480080" },
+  { index: 54, name: "Violet", intensity: "Medium", hex: "#6800ff" },
+  { index: 55, name: "Violet", intensity: "Bright", hex: "#5850ff" },
+  { index: 56, name: "Purple", intensity: "Dim", hex: "#200030" },
+  { index: 57, name: "Purple", intensity: "Low", hex: "#600060" },
+  { index: 58, name: "Purple", intensity: "Medium", hex: "#ff0080" },
+  { index: 59, name: "Purple", intensity: "Bright", hex: "#ff40a0" },
+  { index: 60, name: "Magenta", intensity: "Dim", hex: "#200010" },
+  { index: 61, name: "Magenta", intensity: "Low", hex: "#5a0030" },
+  { index: 62, name: "Magenta", intensity: "Medium", hex: "#ff0040" },
+  { index: 63, name: "Magenta", intensity: "Bright", hex: "#ff2868" },
+  { index: 64, name: "Fuchsia", intensity: "Dim", hex: "#280008" },
+  { index: 65, name: "Fuchsia", intensity: "Low", hex: "#700010" },
+  { index: 66, name: "Fuchsia", intensity: "Medium", hex: "#ff0010" },
+  { index: 67, name: "Fuchsia", intensity: "Bright", hex: "#ff3038" },
+  { index: 68, name: "White", intensity: "Dim", hex: "#282828" },
+  { index: 69, name: "White", intensity: "Low", hex: "#606060" },
+  { index: 70, name: "White", intensity: "Medium", hex: "#e2e2e2" },
+  { index: 71, name: "White", intensity: "Bright", hex: "#a0ffff" },
+];
+
+export function paletteHex(index: number): string {
+  return LED_PALETTE[index]?.hex ?? "#000000";
+}

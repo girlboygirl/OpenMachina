@@ -1,6 +1,29 @@
 import { useEffect, useState } from "react";
 import type { AppSettings } from "../types";
 import { Badge, Button, Card, Field, SectionTitle } from "../components";
+import { LED_PALETTE } from "../ledPalette";
+
+type LedTarget =
+  | "group_active_color"
+  | "group_inactive_color"
+  | "pad_playing_color"
+  | "pad_recording_color"
+  | "pad_loaded_color";
+
+const LED_TARGETS: Array<{ key: LedTarget; label: string }> = [
+  { key: "group_active_color", label: "Active group" },
+  { key: "group_inactive_color", label: "Available group" },
+  { key: "pad_playing_color", label: "Pad playing" },
+  { key: "pad_recording_color", label: "Pad recording" },
+  { key: "pad_loaded_color", label: "Pad loaded" },
+];
+
+const LED_LEVELS = ["Dim", "Low", "Medium", "Bright"] as const;
+
+const LED_COLUMNS = Array.from({ length: 18 }, (_, index) => ({
+  name: LED_PALETTE[index * 4].name,
+  entries: LED_PALETTE.slice(index * 4, index * 4 + 4),
+}));
 
 export function Display({
   settings,
@@ -13,11 +36,24 @@ export function Display({
 }) {
   const [draft, setDraft] = useState(settings);
   const [dirty, setDirty] = useState(false);
+  const [ledTarget, setLedTarget] = useState<LedTarget>("group_active_color");
 
   useEffect(() => {
     setDraft(settings);
     setDirty(false);
   }, [settings]);
+
+  const selectedLedIndex = LED_PALETTE.findIndex(
+    (entry) => entry.hex === draft[ledTarget].trim().toLowerCase(),
+  );
+  const selectedLedEntry = selectedLedIndex >= 0 ? LED_PALETTE[selectedLedIndex] : null;
+  const selectedLedLabel =
+    LED_TARGETS.find((target) => target.key === ledTarget)?.label ?? "LED";
+
+  function chooseLedColor(hex: string) {
+    setDraft({ ...draft, [ledTarget]: hex });
+    setDirty(true);
+  }
 
   return (
     <div className="page-grid">
@@ -95,8 +131,8 @@ export function Display({
       </Card>
 
       <Card
-        title="LED colours"
-        subtitle="Group selection and clip pad feedback"
+        title="LED palette"
+        subtitle="18 MK3 hues ? four brightness levels"
         actions={
           dirty ? (
             <Button
@@ -106,88 +142,75 @@ export function Display({
                 setDirty(false);
               }}
             >
-              Save LED colours
+              Save LED palette
             </Button>
           ) : undefined
         }
       >
-        <div className="grid-2">
-          <Field
-            label="Active group button"
-            hint="Colour of the currently selected group/track button."
-          >
-            <input
-              type="color"
-              value={draft.group_active_color}
-              onChange={(event) => {
-                setDraft({ ...draft, group_active_color: event.target.value });
-                setDirty(true);
-              }}
-            />
-          </Field>
-          <Field
-            label="Available group button"
-            hint="Dim colour for tracks that can be selected."
-          >
-            <input
-              type="color"
-              value={draft.group_inactive_color}
-              onChange={(event) => {
-                setDraft({ ...draft, group_inactive_color: event.target.value });
-                setDirty(true);
-              }}
-            />
-          </Field>
-          <Field label="Pad playing" hint="Clip is playing.">
-            <input
-              type="color"
-              value={draft.pad_playing_color}
-              onChange={(event) => {
-                setDraft({ ...draft, pad_playing_color: event.target.value });
-                setDirty(true);
-              }}
-            />
-          </Field>
-          <Field label="Pad recording" hint="Clip is recording.">
-            <input
-              type="color"
-              value={draft.pad_recording_color}
-              onChange={(event) => {
-                setDraft({ ...draft, pad_recording_color: event.target.value });
-                setDirty(true);
-              }}
-            />
-          </Field>
-          <Field label="Pad loaded" hint="Clip exists but is not playing.">
-            <input
-              type="color"
-              value={draft.pad_loaded_color}
-              onChange={(event) => {
-                setDraft({ ...draft, pad_loaded_color: event.target.value });
-                setDirty(true);
-              }}
-            />
-          </Field>
+        <div className="led-targets" aria-label="LED colour target">
+          {LED_TARGETS.map((target) => (
+            <button
+              type="button"
+              key={target.key}
+              className={`led-target ${ledTarget === target.key ? "active" : ""}`}
+              onClick={() => setLedTarget(target.key)}
+            >
+              <span
+                className="led-target-swatch"
+                style={{ background: draft[target.key] }}
+              />
+              <span>{target.label}</span>
+            </button>
+          ))}
         </div>
-        <p className="field-hint">
-          The MK3 exposes 18 fixed hues at four brightness levels. Colours are
-          matched by hue first so pale greens stay green rather than snapping
-          to warm yellow. Saving restarts the live surface.
-        </p>
-        <div className="led-swatches" aria-label="LED colour preview">
-          {[
-            ["Group active", draft.group_active_color],
-            ["Group available", draft.group_inactive_color],
-            ["Pad playing", draft.pad_playing_color],
-            ["Pad recording", draft.pad_recording_color],
-            ["Pad loaded", draft.pad_loaded_color],
-          ].map(([label, color]) => (
-            <div className="led-swatch" key={label}>
-              <span style={{ background: color }} />
-              <small>{label}</small>
+        <div className="led-selection">
+          <span
+            className="led-target-swatch"
+            style={{ background: draft[ledTarget] }}
+          />
+          <span>
+            {selectedLedEntry
+              ? `${selectedLedLabel}: ${selectedLedEntry.name} / ${selectedLedEntry.intensity}`
+              : `${selectedLedLabel}: custom colour outside the palette`}
+          </span>
+        </div>
+        <div className="led-palette" role="grid" aria-label="MK3 LED palette">
+          {LED_LEVELS.map((level, levelIndex) => (
+            <div className="led-palette-row" role="row" key={level}>
+              <span className="led-level" role="rowheader">
+                {level}
+              </span>
+              {LED_COLUMNS.map((column) => {
+                const entry = column.entries[levelIndex];
+                const selected = entry.index === selectedLedIndex;
+                return (
+                  <button
+                    type="button"
+                    role="gridcell"
+                    key={entry.index}
+                    className={`led-swatch ${selected ? "selected" : ""}`}
+                    style={{ background: entry.hex }}
+                    title={`${entry.name} / ${entry.intensity}`}
+                    aria-label={`${entry.name} ${entry.intensity}`}
+                    aria-selected={selected}
+                    onClick={() => chooseLedColor(entry.hex)}
+                  />
+                );
+              })}
             </div>
           ))}
         </div>
+        <p className="field-hint">
+          Select a target above, then click a palette swatch. These are the
+          exact 18 hues and four brightness levels available on the MK3.
+          Saving restarts the live surface.
+        </p>
+        {selectedLedIndex < 0 && (
+          <p className="field-hint">
+            The current colour is outside the palette; choose a swatch to
+            replace it.
+          </p>
+        )}
       </Card>
 
       <Card title="Encoder strip preview" subtitle="Four labels per screen, as on the MK3">

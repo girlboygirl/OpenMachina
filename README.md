@@ -74,7 +74,8 @@ validation still requires the hardware session.
   group and page navigation LEDs follow the Live state, pads reflect clip
   states, and every live-surface control that is available on the current page
   or track is dimly backlit so the active controls stand out. Active/available
-  group and pad colours are editable from the shell's Display page.
+  group and pad colours are editable from the shell's Display page using the
+  exact 18-hue × 4-brightness MK3 LED palette.
 - See [`docs/ableton-remote.md`](docs/ableton-remote.md).
 - Direct WASAPI loopback of the MK3 while Live owns ASIO is unavailable.
   FlexASIO was validated as an optional fallback but its global test config

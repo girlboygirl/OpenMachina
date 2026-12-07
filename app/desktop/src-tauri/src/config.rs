@@ -97,15 +97,15 @@ fn default_group_inactive_color() -> String {
 }
 
 fn default_pad_playing_color() -> String {
-    "#7bcf9b".to_string()
+    "#00ff30".to_string()
 }
 
 fn default_pad_recording_color() -> String {
-    "#e67882".to_string()
+    "#ff3038".to_string()
 }
 
 fn default_pad_loaded_color() -> String {
-    "#e6a15b".to_string()
+    "#ff8030".to_string()
 }
 
 pub fn parse_hex_color(value: &str) -> Result<ColorRgb> {

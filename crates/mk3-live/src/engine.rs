@@ -82,9 +82,9 @@ impl Default for LedColors {
         Self {
             group_active: ColorRgb::new(0, 255, 0),
             group_inactive: ColorRgb::new(0, 40, 0),
-            pad_playing: ColorRgb::new(palette::GOOD.0, palette::GOOD.1, palette::GOOD.2),
-            pad_recording: ColorRgb::new(palette::BAD.0, palette::BAD.1, palette::BAD.2),
-            pad_loaded: ColorRgb::new(palette::ACCENT.0, palette::ACCENT.1, palette::ACCENT.2),
+            pad_playing: ColorRgb::new(0, 255, 48),
+            pad_recording: ColorRgb::new(255, 48, 56),
+            pad_loaded: ColorRgb::new(255, 128, 48),
         }
     }
 }

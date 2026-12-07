@@ -334,6 +334,18 @@ mod tests {
     }
 
     #[test]
+    fn palette_entries_round_trip_exactly() {
+        let config = ControllerConfig::load_embedded().unwrap();
+        for (index, entry) in config.indexed_led_mapping.iter().enumerate().skip(4) {
+            assert_eq!(
+                config.nearest_palette_index(*entry),
+                index as u8,
+                "palette entry {index} did not round-trip"
+            );
+        }
+    }
+
+    #[test]
     fn palette_matching_keeps_greens_green() {
         let config = ControllerConfig::load_embedded().unwrap();
         assert_eq!(config.nearest_palette_index(ColorRgb::new(0, 255, 0)), 30);
