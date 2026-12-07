@@ -109,6 +109,24 @@ Profiles are validated against the embedded MK3 control map at startup.
 - Mic gain: CC 9.
 - Touch strips: CC 10 and 11.
 
+## Ableton scale keyboard pads
+
+The desktop MIDI bridge can apply Live 12's project scale to the sixteen pads:
+
+- Enable **Apply Live scale to keyboard pads** on the MIDI Profiles page.
+- Press the MK3 **Keyboard** button to toggle scale pad mode. Its LED reflects the
+  state.
+- The bridge reads `scale_mode`, `scale_name`, `root_note` and
+  `scale_intervals` from the Remote Script.
+- Scale pad mode is ignored for the selected track when a top-level Drum Rack is
+  present, when no MIDI instrument is selected, or when Live's scale mode is off.
+- Pads map to ascending scale degrees starting at MIDI note 60 plus the Live root
+  note. Pad 1 is the lowest note and pad 16 continues into the next octave.
+- Pad pressure becomes MIDI velocity and releases send matching note-offs.
+- The MIDI output must be routed back into Live through a virtual MIDI port
+  (for example loopMIDI) and enabled as a track input. The bridge sends to the
+  selected output port; it does not inject notes through the Remote Script.
+
 ## Routing to Ableton
 
 `Maschine MK3 Ctrl MIDI` is a device port, not a software loopback. To feed

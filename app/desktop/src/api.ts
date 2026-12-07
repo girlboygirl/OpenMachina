@@ -28,6 +28,7 @@ const mockSettings: AppSettings = {
   display_fps: 15,
   display_font: "IBM Plex Mono (embedded)",
   midi_output_port: "Maschine MK3 Ctrl MIDI",
+  scale_pads: true,
   surface_mode: "live",
   start_minimized: false,
   demo_mode: true,
@@ -138,10 +139,17 @@ const mockAbletonState: AbletonState = {
   metronome: false,
   current_time: 32.5,
   selected_track: 0,
+  scale_mode: true,
+  scale_name: "Major",
+  root_note: 0,
+  scale_intervals: [0, 2, 4, 5, 7, 9, 11],
   tracks: mockTracks,
   devices: [
     {
       name: "Operator",
+      class_name: "Operator",
+      device_type: 1,
+      can_have_drum_pads: false,
       parameters: [
         { name: "Device On", value: 1, min: 0, max: 1 },
         { name: "Volume", value: 0.78, min: 0, max: 1 },
@@ -155,6 +163,9 @@ const mockAbletonState: AbletonState = {
     },
     {
       name: "EQ Eight",
+      class_name: "Eq8",
+      device_type: 2,
+      can_have_drum_pads: false,
       parameters: [
         { name: "Device On", value: 1, min: 0, max: 1 },
         { name: "Low Gain", value: 0.52, min: 0, max: 1 },
@@ -207,6 +218,10 @@ const mockMidiStatus: MidiStatus = {
   output_port: null,
   messages: 0,
   error: "Live surface mode",
+  keyboard_mode: false,
+  scale_active: false,
+  scale_label: null,
+  scale_reason: "Live scale mode is off",
 };
 
 const mockLiveStatus: LiveSnapshot = {
@@ -315,6 +330,10 @@ function mockSurfaceStatus(mode: SurfaceMode): SurfaceStatus {
             hardware_connected: true,
             output_port: mockSettings.midi_output_port,
             error: null,
+            keyboard_mode: false,
+            scale_active: true,
+            scale_label: "C Major",
+            scale_reason: null,
           }
         : structuredClone(mockMidiStatus),
   };

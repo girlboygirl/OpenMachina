@@ -391,7 +391,7 @@ impl MappingEngine {
     }
 }
 
-fn pressure_to_velocity(pressure: u16) -> u8 {
+pub fn pressure_to_velocity(pressure: u16) -> u8 {
     let base = 0x4000u32;
     let range = 0x0ffdu32;
     let clipped = u32::from(pressure).saturating_sub(base).min(range);

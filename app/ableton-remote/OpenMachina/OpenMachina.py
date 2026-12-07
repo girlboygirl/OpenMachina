@@ -315,6 +315,13 @@ class OpenMachina(ControlSurface):
             "metronome": bool(self._song.metronome),
             "current_time": float(self._song.current_song_time),
             "selected_track": selected_index,
+            "scale_mode": bool(getattr(self._song, "scale_mode", False)),
+            "scale_name": str(getattr(self._song, "scale_name", "")),
+            "root_note": int(getattr(self._song, "root_note", 0)),
+            "scale_intervals": [
+                int(interval)
+                for interval in list(getattr(self._song, "scale_intervals", []))
+            ],
             "tracks": [self._track_state(track) for track in tracks[:32]],
             "devices": [],
         }
@@ -363,4 +370,10 @@ class OpenMachina(ControlSurface):
                     "max": float(parameter.max),
                 }
             )
-        return {"name": str(device.name), "parameters": parameters}
+        return {
+            "name": str(device.name),
+            "class_name": str(getattr(device, "class_name", "")),
+            "device_type": int(getattr(device, "type", 0)),
+            "can_have_drum_pads": bool(getattr(device, "can_have_drum_pads", False)),
+            "parameters": parameters,
+        }

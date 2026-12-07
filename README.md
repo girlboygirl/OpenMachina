@@ -53,6 +53,10 @@ validation still requires the hardware session.
 - The shell can switch the MK3 between the Ableton live surface and a standalone
   MIDI bridge. MIDI mode uses the saved profile and a selectable output port;
   the two modes are mutually exclusive and share the same surface lock.
+- MIDI mode can apply Live 12's project scale to the keyboard pads. The MK3
+  Keyboard button toggles scale pad mode; Drum Racks and non-instrument tracks
+  are excluded. The note stream is sent to the selected MIDI output, so a
+  virtual MIDI port must be routed into Live to play a Live instrument.
 - The shell and the MK3 UI share one palette defined in
   [`design/palette.json`](design/palette.json). `npm run palette` generates the
   CSS custom properties and the `mk3-palette` Rust crate; see

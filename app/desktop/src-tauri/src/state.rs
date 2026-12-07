@@ -57,7 +57,13 @@ impl AppState {
             LiveService::idle()
         };
         let midi_service = if settings.surface_mode == SurfaceMode::Midi {
-            MidiService::start(app.clone(), &settings, profile.clone(), midi_status.clone())
+            MidiService::start(
+                app.clone(),
+                &settings,
+                profile.clone(),
+                midi_status.clone(),
+                status.clone(),
+            )
         } else {
             MidiService::idle()
         };
@@ -185,7 +191,13 @@ impl AppState {
             .lock()
             .map_err(|_| anyhow!("MIDI service lock poisoned"))?;
         service.stop();
-        *service = MidiService::start(app.clone(), &settings, profile, self.midi_status.clone());
+        *service = MidiService::start(
+            app.clone(),
+            &settings,
+            profile,
+            self.midi_status.clone(),
+            self.ableton_status.clone(),
+        );
         let snapshot = self
             .midi_status
             .lock()

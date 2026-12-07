@@ -5,13 +5,17 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow};
 use midir::{MidiOutput, MidiOutputConnection};
+use mk3_ableton::AbletonState;
 use mk3_config::Profile;
 use mk3_hardware::{DeviceEvent, Mk3Hid, Mk3Lock};
-use mk3_midi::{ControlTracker, MappingEngine, MidiMessage, validate_profile};
-use mk3_protocol::ControllerConfig;
+use mk3_midi::{
+    ControlTracker, MappingEngine, MidiMessage, pressure_to_velocity, validate_profile,
+};
+use mk3_protocol::{ControllerConfig, blank_button_leds, set_named_button_led};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
+use crate::ableton_service::AbletonSnapshot;
 use crate::config::AppSettings;
 
 #[derive(Debug, Clone, Serialize)]
@@ -22,6 +26,10 @@ pub struct MidiStatus {
     pub output_port: Option<String>,
     pub messages: u64,
     pub error: Option<String>,
+    pub keyboard_mode: bool,
+    pub scale_active: bool,
+    pub scale_label: Option<String>,
+    pub scale_reason: Option<String>,
 }
 
 impl MidiStatus {
@@ -33,6 +41,10 @@ impl MidiStatus {
             output_port: None,
             messages: 0,
             error,
+            keyboard_mode: false,
+            scale_active: false,
+            scale_label: None,
+            scale_reason: None,
         }
     }
 }
@@ -55,17 +67,27 @@ impl MidiService {
         settings: &AppSettings,
         profile: Profile,
         status: Arc<Mutex<MidiStatus>>,
+        ableton_status: Arc<Mutex<AbletonSnapshot>>,
     ) -> Self {
         let stop = Arc::new(AtomicBool::new(false));
         let thread_stop = stop.clone();
         let port = settings.midi_output_port.clone();
+        let scale_pads = settings.scale_pads;
 
         let handle = thread::Builder::new()
             .name("openmachina-midi".to_string())
             .spawn(move || {
                 let mut last_error = None;
                 while !thread_stop.load(Ordering::Relaxed) {
-                    match run_bridge(&app, &status, &profile, &port, &thread_stop) {
+                    match run_bridge(
+                        &app,
+                        &status,
+                        &profile,
+                        &port,
+                        scale_pads,
+                        &ableton_status,
+                        &thread_stop,
+                    ) {
                         Ok(()) => {
                             last_error = None;
                             break;
@@ -111,31 +133,37 @@ fn run_bridge(
     status: &Arc<Mutex<MidiStatus>>,
     profile: &Profile,
     port: &str,
+    scale_pads: bool,
+    ableton_status: &Arc<Mutex<AbletonSnapshot>>,
     stop: &Arc<AtomicBool>,
 ) -> Result<()> {
     let _lock = Mk3Lock::acquire()?;
-    let device = ControllerConfig::load_embedded().context("failed to load MK3 config")?;
-    validate_profile(profile, &device)?;
+    let config = ControllerConfig::load_embedded().context("failed to load MK3 config")?;
+    validate_profile(profile, &config)?;
     let hid = Mk3Hid::open()?;
-    let reader = hid.spawn_reader(device, stop.clone())?;
+    let reader = hid.spawn_reader(config.clone(), stop.clone())?;
     let (mut output, output_name) = connect_output(port)?;
     let mut tracker = ControlTracker::new();
     let mut engine = MappingEngine::new(profile.clone());
     let mut messages = 0u64;
     let mut last_publish = Instant::now() - Duration::from_secs(1);
     let mut last_error = None;
+    let mut keyboard_mode = false;
+    let mut pad_notes: [Option<u8>; 16] = [None; 16];
+    let _ = set_keyboard_led(&hid, &config, false);
 
     publish(
         app,
         status,
-        MidiStatus {
-            running: true,
-            hardware_connected: true,
-            profile: profile.name.clone(),
-            output_port: Some(output_name.clone()),
+        status_snapshot(
+            profile,
+            &output_name,
             messages,
-            error: None,
-        },
+            None,
+            keyboard_mode,
+            scale_pads,
+            ableton_status,
+        ),
     );
 
     while !stop.load(Ordering::Relaxed) {
@@ -143,6 +171,22 @@ fn run_bridge(
             Ok(DeviceEvent::Connected) => {}
             Ok(DeviceEvent::Controls(frame)) => {
                 for event in tracker.update_controls(&frame) {
+                    if scale_pads
+                        && let mk3_midi::InputEvent::Button { name, pressed } = &event
+                        && name == "keyboard"
+                    {
+                        if *pressed {
+                            keyboard_mode = !keyboard_mode;
+                            if !keyboard_mode {
+                                release_pad_notes(&mut output, &mut pad_notes);
+                            }
+                            if let Err(error) = set_keyboard_led(&hid, &config, keyboard_mode) {
+                                last_error = Some(format!("LED update failed: {error:#}"));
+                            }
+                            last_publish = Instant::now() - Duration::from_secs(1);
+                        }
+                        continue;
+                    }
                     for message in engine.handle(&event) {
                         send(&mut output, message)?;
                         messages += 1;
@@ -151,6 +195,45 @@ fn run_bridge(
             }
             Ok(DeviceEvent::Pads(report)) => {
                 for event in tracker.update_pads(&report) {
+                    if let mk3_midi::InputEvent::Pad {
+                        pad,
+                        pressure,
+                        pressed,
+                    } = &event
+                    {
+                        let index = *pad as usize;
+                        if index < pad_notes.len() {
+                            if keyboard_mode
+                                && scale_pads
+                                && let Ok(scale) = current_keyboard_scale(ableton_status)
+                            {
+                                if *pressed {
+                                    if pad_notes[index].is_none() {
+                                        let note = scale_note_for_pad(*pad, &scale);
+                                        pad_notes[index] = Some(note);
+                                        send(
+                                            &mut output,
+                                            MidiMessage::note_on(
+                                                1,
+                                                note,
+                                                pressure_to_velocity(*pressure),
+                                            ),
+                                        )?;
+                                        messages += 1;
+                                    }
+                                } else if let Some(note) = pad_notes[index].take() {
+                                    send(&mut output, MidiMessage::note_off(1, note))?;
+                                    messages += 1;
+                                }
+                                continue;
+                            }
+                            if !*pressed && let Some(note) = pad_notes[index].take() {
+                                send(&mut output, MidiMessage::note_off(1, note))?;
+                                messages += 1;
+                                continue;
+                            }
+                        }
+                    }
                     for message in engine.handle(&event) {
                         send(&mut output, message)?;
                         messages += 1;
@@ -175,20 +258,130 @@ fn run_bridge(
             publish(
                 app,
                 status,
-                MidiStatus {
-                    running: true,
-                    hardware_connected: true,
-                    profile: profile.name.clone(),
-                    output_port: Some(output_name.clone()),
+                status_snapshot(
+                    profile,
+                    &output_name,
                     messages,
-                    error: last_error.clone(),
-                },
+                    last_error.clone(),
+                    keyboard_mode,
+                    scale_pads,
+                    ableton_status,
+                ),
             );
             last_publish = Instant::now();
         }
     }
 
+    release_pad_notes(&mut output, &mut pad_notes);
     all_notes_off(&mut output);
+    let _ = set_keyboard_led(&hid, &config, false);
+    Ok(())
+}
+
+fn status_snapshot(
+    profile: &Profile,
+    output_name: &str,
+    messages: u64,
+    error: Option<String>,
+    keyboard_mode: bool,
+    scale_pads: bool,
+    ableton_status: &Arc<Mutex<AbletonSnapshot>>,
+) -> MidiStatus {
+    let (scale_active, scale_label, scale_reason) = if scale_pads {
+        match current_keyboard_scale(ableton_status) {
+            Ok(scale) => (true, Some(scale.label), None),
+            Err(reason) => (false, None, Some(reason.to_string())),
+        }
+    } else {
+        (
+            false,
+            None,
+            Some("Scale pad mode is disabled in settings".to_string()),
+        )
+    };
+    MidiStatus {
+        running: true,
+        hardware_connected: true,
+        profile: profile.name.clone(),
+        output_port: Some(output_name.to_string()),
+        messages,
+        error,
+        keyboard_mode,
+        scale_active,
+        scale_label,
+        scale_reason,
+    }
+}
+
+#[derive(Debug, Clone)]
+struct KeyboardScale {
+    root: i32,
+    intervals: Vec<i32>,
+    label: String,
+}
+
+fn current_keyboard_scale(
+    ableton_status: &Arc<Mutex<AbletonSnapshot>>,
+) -> std::result::Result<KeyboardScale, &'static str> {
+    let snapshot = ableton_status
+        .lock()
+        .map_err(|_| "Ableton state lock failed")?;
+    let state = snapshot
+        .state
+        .as_ref()
+        .ok_or("Ableton state is unavailable")?;
+    keyboard_scale(state)
+}
+
+fn keyboard_scale(state: &AbletonState) -> std::result::Result<KeyboardScale, &'static str> {
+    if !state.scale_mode {
+        return Err("Live scale mode is off");
+    }
+    if state.scale_intervals.is_empty() {
+        return Err("Live scale has no intervals");
+    }
+    if state.devices.iter().any(|device| device.can_have_drum_pads) {
+        return Err("Drum Rack selected");
+    }
+    if !state.devices.iter().any(|device| device.device_type == 1) {
+        return Err("No MIDI instrument selected");
+    }
+    Ok(KeyboardScale {
+        root: state.root_note,
+        intervals: state.scale_intervals.clone(),
+        label: format!("{} {}", note_name(state.root_note), state.scale_name),
+    })
+}
+
+fn note_name(root: i32) -> &'static str {
+    const NAMES: [&str; 12] = [
+        "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
+    ];
+    NAMES[root.rem_euclid(12) as usize]
+}
+
+fn scale_note_for_pad(pad: u8, scale: &KeyboardScale) -> u8 {
+    let degree = pad as usize % scale.intervals.len();
+    let octave = pad as usize / scale.intervals.len();
+    let note = 60 + scale.root + (octave as i32 * 12) + scale.intervals[degree];
+    note.clamp(0, 127) as u8
+}
+
+fn release_pad_notes(output: &mut MidiOutputConnection, notes: &mut [Option<u8>; 16]) {
+    for note in notes.iter_mut().filter_map(Option::take) {
+        let _ = output.send(&MidiMessage::note_off(1, note).bytes);
+    }
+}
+
+fn set_keyboard_led(hid: &Mk3Hid, config: &ControllerConfig, active: bool) -> Result<()> {
+    let mut buttons = blank_button_leds();
+    set_named_button_led(
+        &mut buttons,
+        config,
+        "keyboard",
+        if active { 63 } else { 0 },
+    )?;
+    hid.set_button_leds(&buttons)?;
     Ok(())
 }
 
@@ -233,4 +426,50 @@ pub fn publish(app: &AppHandle, status: &Arc<Mutex<MidiStatus>>, snapshot: MidiS
         *guard = snapshot.clone();
     }
     let _ = app.emit("midi-state", &snapshot);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mk3_ableton::DeviceState;
+
+    fn device(device_type: i32, drum_pads: bool) -> DeviceState {
+        DeviceState {
+            name: "Test".to_string(),
+            class_name: "Test".to_string(),
+            device_type,
+            can_have_drum_pads: drum_pads,
+            parameters: Vec::new(),
+        }
+    }
+
+    fn state(scale_mode: bool, devices: Vec<DeviceState>) -> AbletonState {
+        AbletonState {
+            scale_mode,
+            scale_name: "Major".to_string(),
+            root_note: 0,
+            scale_intervals: vec![0, 2, 4, 5, 7, 9, 11],
+            devices,
+            ..AbletonState::default()
+        }
+    }
+
+    #[test]
+    fn maps_pads_through_the_scale() {
+        let scale = keyboard_scale(&state(true, vec![device(1, false)])).unwrap();
+        assert_eq!(scale.label, "C Major");
+        assert_eq!(scale_note_for_pad(0, &scale), 60);
+        assert_eq!(scale_note_for_pad(7, &scale), 72);
+        assert_eq!(scale_note_for_pad(15, &scale), 86);
+    }
+
+    #[test]
+    fn drum_racks_are_excluded() {
+        assert!(keyboard_scale(&state(true, vec![device(1, true)])).is_err());
+    }
+
+    #[test]
+    fn scale_mode_off_is_excluded() {
+        assert!(keyboard_scale(&state(false, vec![device(1, false)])).is_err());
+    }
 }

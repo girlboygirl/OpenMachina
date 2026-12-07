@@ -127,7 +127,9 @@ pub fn save_settings(
         {
             state.restart_live(&app).map_err(text)?;
         }
-        if previous.midi_output_port != settings.midi_output_port {
+        if previous.midi_output_port != settings.midi_output_port
+            || previous.scale_pads != settings.scale_pads
+        {
             state.restart_midi(&app).map_err(text)?;
         }
     }

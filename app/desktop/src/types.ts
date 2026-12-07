@@ -26,6 +26,7 @@ export interface AppSettings {
   display_fps: number;
   display_font: string;
   midi_output_port: string;
+  scale_pads: boolean;
   surface_mode: SurfaceMode;
   start_minimized: boolean;
   demo_mode: boolean;
@@ -41,6 +42,10 @@ export interface MidiStatus {
   output_port: string | null;
   messages: number;
   error: string | null;
+  keyboard_mode: boolean;
+  scale_active: boolean;
+  scale_label: string | null;
+  scale_reason: string | null;
 }
 
 export interface SurfaceStatus {
@@ -122,6 +127,9 @@ export interface ParameterState {
 
 export interface DeviceState {
   name: string;
+  class_name: string;
+  device_type: number;
+  can_have_drum_pads: boolean;
   parameters: ParameterState[];
 }
 
@@ -132,6 +140,10 @@ export interface AbletonState {
   metronome: boolean;
   current_time: number;
   selected_track: number;
+  scale_mode: boolean;
+  scale_name: string;
+  root_note: number;
+  scale_intervals: number[];
   tracks: TrackState[];
   devices: DeviceState[];
 }

@@ -28,6 +28,14 @@ pub struct AbletonState {
     #[serde(default)]
     pub selected_track: i32,
     #[serde(default)]
+    pub scale_mode: bool,
+    #[serde(default)]
+    pub scale_name: String,
+    #[serde(default)]
+    pub root_note: i32,
+    #[serde(default)]
+    pub scale_intervals: Vec<i32>,
+    #[serde(default)]
     pub tracks: Vec<TrackState>,
     #[serde(default)]
     pub devices: Vec<DeviceState>,
@@ -74,6 +82,12 @@ pub struct ClipState {
 pub struct DeviceState {
     #[serde(default)]
     pub name: String,
+    #[serde(default)]
+    pub class_name: String,
+    #[serde(default)]
+    pub device_type: i32,
+    #[serde(default)]
+    pub can_have_drum_pads: bool,
     #[serde(default)]
     pub parameters: Vec<ParameterState>,
 }

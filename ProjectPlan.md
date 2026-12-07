@@ -364,6 +364,10 @@ Status as of 2026-12-07.
   profile and `Maschine MK3 Ctrl MIDI`, the live surface stopped, and switching
   back restored the Ableton surface. A physical-control note/CC press test is
   still pending.
+- MIDI mode now supports Live 12 scale keyboard pads. The Keyboard button
+  toggles the mode and its LED; the bridge reads scale root/name/intervals and
+  excludes top-level Drum Racks and tracks without a MIDI instrument. Notes are
+  emitted on the selected MIDI output and require a virtual MIDI route into Live.
 - `crates/mk3-audio` owns the master-tap UDP listener and the Windows render
   endpoint peak meter. The Tauri host exposes both to the Dashboard and Audio
   page and restarts the tap when its port changes.

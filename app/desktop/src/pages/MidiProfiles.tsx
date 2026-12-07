@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import type { AppSettings, Mapping, MidiStatus, Profile, SurfaceMode } from "../types";
-import { Badge, Button, Card, Empty, Field } from "../components";
+import { Badge, Button, Card, Empty, Field, Toggle } from "../components";
 
 function mappingForType(type: string): Mapping {
   switch (type) {
@@ -93,6 +93,34 @@ export function MidiProfiles({
             </Badge>
           </div>
 
+          <div className="list-row">
+            <div className="list-main">
+              <span className="list-title">Keyboard scale pads</span>
+              <span className="list-sub">
+                {!settings.scale_pads
+                  ? "Disabled in settings"
+                  : status.keyboard_mode && status.scale_active
+                    ? `${status.scale_label ?? "Scale"} active`
+                    : status.scale_active
+                      ? `${status.scale_label ?? "Scale"} available - press Keyboard on the MK3`
+                      : (status.scale_reason ?? "Scale unavailable")}
+              </span>
+            </div>
+            <Badge
+              tone={
+                !settings.scale_pads
+                  ? "neutral"
+                  : status.keyboard_mode && status.scale_active
+                    ? "good"
+                    : status.keyboard_mode
+                      ? "warn"
+                      : "neutral"
+              }
+            >
+              {status.keyboard_mode ? "on" : "off"}
+            </Badge>
+          </div>
+
           <div className="grid-2">
             <Field
               label="MIDI output"
@@ -140,6 +168,18 @@ export function MidiProfiles({
                 The live surface and MIDI bridge cannot run at the same time.
               </span>
             </div>
+          </div>
+
+          <Toggle
+            checked={settings.scale_pads}
+            onChange={(value) => onSaveSettings({ ...settings, scale_pads: value })}
+            label="Apply Live scale to keyboard pads"
+            hint="Press Keyboard on the MK3 to toggle scale pad mode. Drum Racks are excluded."
+          />
+
+          <div className="notice">
+            Scale notes use the selected MIDI output. To play the selected Live instrument, route
+            a virtual MIDI port such as loopMIDI into Live and enable it as a track input.
           </div>
         </div>
       </Card>
