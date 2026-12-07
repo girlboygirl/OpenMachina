@@ -50,6 +50,7 @@ const METER_FPS_CAP: u32 = 60;
 const ENCODER_CELLS: usize = 8;
 const PAGE_LED_DIM: u8 = 4;
 const NAV_LED_DIM: u8 = 3;
+const SELECTION_HOLD: Duration = Duration::from_millis(500);
 
 /// Live mixer-volume fader positions for -70 dB through +6 dB in 1 dB steps.
 /// Derived from Live's own `M4L.api.dB2Value` table, inverted into fader positions.
@@ -108,12 +109,19 @@ impl MixerScreen {
     }
 }
 
+#[derive(Clone, Copy)]
+struct SelectionHold {
+    track: i32,
+    until: Instant,
+}
+
 struct ViewState {
     page: LivePageKind,
     mixer_screen: MixerScreen,
     device: usize,
     bank_start: usize,
     focus: usize,
+    selection_hold: Option<SelectionHold>,
 }
 
 impl ViewState {
@@ -124,6 +132,7 @@ impl ViewState {
             device: 0,
             bank_start: 0,
             focus: 0,
+            selection_hold: None,
         }
     }
 
@@ -172,6 +181,27 @@ impl PendingMixer {
     fn clear_parameters(&mut self) {
         self.device = None;
         self.parameters = [0.0; ENCODER_CELLS];
+    }
+}
+
+fn reconcile_selection(
+    state: &AbletonState,
+    next: &mut AbletonState,
+    hold: &mut Option<SelectionHold>,
+    now: Instant,
+) {
+    let Some(active) = *hold else {
+        return;
+    };
+    if next.selected_track == active.track {
+        *hold = None;
+        return;
+    }
+    if now < active.until {
+        next.selected_track = state.selected_track;
+        next.devices = state.devices.clone();
+    } else {
+        *hold = None;
     }
 }
 
@@ -241,6 +271,7 @@ pub fn run(bridge: Arc<dyn AbletonBridge>, live: LiveConfig, options: RunOptions
         }
 
         if let Some(mut next) = bridge.take_state() {
+            reconcile_selection(&state, &mut next, &mut view.selection_hold, Instant::now());
             let preserve = last_encoder.elapsed() < Duration::from_millis(400)
                 && next.selected_track == state.selected_track;
             let local_track = state.selected_track().cloned();
@@ -702,6 +733,10 @@ fn select_track(
     state.selected_track = track as i32;
     view.focus = track;
     view.bank_start = (track / live.mixer_bank_size) * live.mixer_bank_size;
+    view.selection_hold = Some(SelectionHold {
+        track: track as i32,
+        until: Instant::now() + SELECTION_HOLD,
+    });
     Ok(())
 }
 
@@ -1591,6 +1626,7 @@ mod tests {
             device: 0,
             bank_start: 0,
             focus: 0,
+            selection_hold: None,
         };
 
         handle_encoder(
@@ -1635,6 +1671,7 @@ mod tests {
             device: 0,
             bank_start: 0,
             focus: 0,
+            selection_hold: None,
         };
 
         handle_encoder(
@@ -1739,9 +1776,87 @@ mod tests {
             device: 0,
             bank_start: 0,
             focus: 0,
+            selection_hold: None,
         };
         let cells = build_cells(&state, &view, &live);
         assert_eq!(cells[0].value, " -6.0 dB");
+    }
+
+    #[test]
+    fn stale_selection_does_not_flip_view() {
+        let now = Instant::now();
+        let state = AbletonState {
+            selected_track: 3,
+            ..AbletonState::default()
+        };
+        let mut next = AbletonState {
+            selected_track: 1,
+            ..AbletonState::default()
+        };
+        let mut hold = Some(SelectionHold {
+            track: 3,
+            until: now + Duration::from_millis(500),
+        });
+
+        reconcile_selection(&state, &mut next, &mut hold, now);
+        assert_eq!(next.selected_track, 3);
+        assert!(hold.is_some());
+
+        let mut caught_up = AbletonState {
+            selected_track: 3,
+            ..AbletonState::default()
+        };
+        reconcile_selection(
+            &state,
+            &mut caught_up,
+            &mut hold,
+            now + Duration::from_millis(100),
+        );
+        assert_eq!(caught_up.selected_track, 3);
+        assert!(hold.is_none());
+    }
+
+    #[test]
+    fn expired_selection_hold_accepts_remote() {
+        let now = Instant::now();
+        let state = AbletonState {
+            selected_track: 3,
+            ..AbletonState::default()
+        };
+        let mut next = AbletonState {
+            selected_track: 1,
+            ..AbletonState::default()
+        };
+        let mut hold = Some(SelectionHold {
+            track: 3,
+            until: now,
+        });
+
+        reconcile_selection(&state, &mut next, &mut hold, now + Duration::from_millis(1));
+        assert_eq!(next.selected_track, 1);
+        assert!(hold.is_none());
+    }
+
+    #[test]
+    fn selecting_track_starts_hold() {
+        let bridge = TestBridge {
+            commands: Mutex::new(Vec::new()),
+        };
+        let live = LiveConfig::default();
+        let mut state = AbletonState {
+            tracks: vec![
+                mk3_ableton::TrackState::default(),
+                mk3_ableton::TrackState::default(),
+            ],
+            ..AbletonState::default()
+        };
+        let mut view = ViewState::new(&live);
+
+        select_track(&bridge, &live, &mut state, &mut view, 1).unwrap();
+
+        assert_eq!(state.selected_track, 1);
+        assert_eq!(view.focus, 1);
+        assert_eq!(view.selection_hold.map(|hold| hold.track), Some(1));
     }
 
     #[test]
