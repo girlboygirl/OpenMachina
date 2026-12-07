@@ -2,12 +2,13 @@ mod ableton_service;
 mod commands;
 mod config;
 mod hardware;
+mod live_service;
 mod state;
 
 use tauri::Manager;
 
 pub fn run() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .setup(|app| {
             let state = state::AppState::new(app.handle())
                 .unwrap_or_else(|error| panic!("failed to initialise OpenMachina: {error:#}"));
@@ -22,11 +23,20 @@ pub fn run() {
             commands::ableton_command,
             commands::refresh_ableton,
             commands::get_ableton_status,
+            commands::get_live_status,
+            commands::start_live,
+            commands::stop_live,
             commands::refresh_hardware,
             commands::list_midi_ports,
             commands::run_led_test,
             commands::run_display_test,
         ])
-        .run(tauri::generate_context!())
-        .expect("failed to run OpenMachina");
+        .build(tauri::generate_context!())
+        .expect("failed to build OpenMachina");
+
+    app.run(|app_handle, event| {
+        if matches!(event, tauri::RunEvent::Exit) {
+            app_handle.state::<state::AppState>().shutdown();
+        }
+    });
 }

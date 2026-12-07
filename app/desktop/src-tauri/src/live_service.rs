@@ -1,0 +1,153 @@
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::Sender;
+use std::sync::{Arc, Mutex};
+use std::thread::{self, JoinHandle};
+use std::time::Duration;
+
+use anyhow::{Result, anyhow};
+use mk3_ableton::{AbletonCommand, AbletonState};
+use mk3_live::{AbletonBridge, LiveConfig, LiveSnapshot, LiveStatusSink, RunOptions};
+use tauri::{AppHandle, Emitter};
+
+use crate::ableton_service::AbletonSnapshot;
+use crate::config::AppSettings;
+
+struct ServiceBridge {
+    commands: Sender<AbletonCommand>,
+    status: Arc<Mutex<AbletonSnapshot>>,
+    seen_state: AtomicU64,
+}
+
+impl ServiceBridge {
+    fn new(commands: Sender<AbletonCommand>, status: Arc<Mutex<AbletonSnapshot>>) -> Self {
+        Self {
+            commands,
+            status,
+            seen_state: AtomicU64::new(0),
+        }
+    }
+}
+
+impl AbletonBridge for ServiceBridge {
+    fn send(&self, command: AbletonCommand) -> Result<()> {
+        self.commands
+            .send(command)
+            .map_err(|_| anyhow!("Ableton service is not running"))
+    }
+
+    fn take_state(&self) -> Option<AbletonState> {
+        let snapshot = self.status.lock().ok()?;
+        if snapshot.state_seq <= self.seen_state.load(Ordering::Relaxed) {
+            return None;
+        }
+        self.seen_state.store(snapshot.state_seq, Ordering::Relaxed);
+        snapshot.state.clone()
+    }
+}
+
+pub struct LiveService {
+    stop: Arc<AtomicBool>,
+    handle: Option<JoinHandle<()>>,
+}
+
+impl LiveService {
+    pub fn start(
+        app: AppHandle,
+        settings: &AppSettings,
+        live: LiveConfig,
+        ableton_commands: Sender<AbletonCommand>,
+        ableton_status: Arc<Mutex<AbletonSnapshot>>,
+        status: Arc<Mutex<LiveSnapshot>>,
+    ) -> Self {
+        let stop = Arc::new(AtomicBool::new(false));
+        let thread_stop = stop.clone();
+        let ableton_ready = ableton_status.clone();
+        let bridge = Arc::new(ServiceBridge::new(ableton_commands, ableton_status));
+        let fps = settings.display_fps;
+
+        let handle = thread::Builder::new()
+            .name("openmachina-live".to_string())
+            .spawn(move || {
+                let sink: LiveStatusSink = Arc::new({
+                    let app = app.clone();
+                    let status = status.clone();
+                    move |snapshot| publish(&app, &status, snapshot)
+                });
+
+                let mut last_error = None;
+                while !thread_stop.load(Ordering::Relaxed) {
+                    let ready = ableton_ready
+                        .lock()
+                        .map(|snapshot| snapshot.connected)
+                        .unwrap_or(false);
+                    if !ready {
+                        let mut snapshot = LiveSnapshot::stopped();
+                        snapshot.error = Some("Waiting for the Ableton OSC bridge".to_string());
+                        sink(snapshot);
+                        for _ in 0..5 {
+                            if thread_stop.load(Ordering::Relaxed) {
+                                break;
+                            }
+                            thread::sleep(Duration::from_millis(100));
+                        }
+                        continue;
+                    }
+                    let options = RunOptions {
+                        fps,
+                        no_display: false,
+                        stop: thread_stop.clone(),
+                        max_duration: None,
+                        on_status: Some(sink.clone()),
+                    };
+                    match mk3_live::run(bridge.clone(), live.clone(), options) {
+                        Ok(()) => {
+                            last_error = None;
+                            break;
+                        }
+                        Err(error) => {
+                            last_error = Some(format!("{error:#}"));
+                            let mut snapshot = LiveSnapshot::stopped();
+                            snapshot.error = last_error.clone();
+                            sink(snapshot);
+                            for _ in 0..20 {
+                                if thread_stop.load(Ordering::Relaxed) {
+                                    break;
+                                }
+                                thread::sleep(Duration::from_millis(100));
+                            }
+                        }
+                    }
+                }
+
+                let mut snapshot = LiveSnapshot::stopped();
+                snapshot.error = last_error;
+                sink(snapshot);
+            })
+            .expect("failed to start live-surface thread");
+
+        Self {
+            stop,
+            handle: Some(handle),
+        }
+    }
+
+    pub fn stop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+impl Drop for LiveService {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+pub fn publish(app: &AppHandle, status: &Arc<Mutex<LiveSnapshot>>, snapshot: LiveSnapshot) {
+    if let Ok(mut guard) = status.lock() {
+        *guard = snapshot.clone();
+    }
+    let _ = app.emit("live-state", &snapshot);
+}

@@ -1,0 +1,18 @@
+[package]
+name = "mk3-live"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Reusable OpenMachina live-surface engine for the Maschine MK3"
+
+[dependencies]
+anyhow = { workspace = true }
+fs2 = { workspace = true }
+mk3-ableton = { path = "../mk3-ableton" }
+mk3-display = { path = "../mk3-display" }
+mk3-hardware = { path = "../mk3-hardware" }
+mk3-midi = { path = "../mk3-midi" }
+mk3-palette = { path = "../mk3-palette" }
+mk3-protocol = { path = "../mk3-protocol" }
+serde = { workspace = true }

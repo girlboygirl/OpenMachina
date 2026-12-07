@@ -90,6 +90,75 @@ pub struct ParameterState {
     pub max: f64,
 }
 
+/// Commands understood by the OpenMachina Remote Script.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum AbletonCommand {
+    Play,
+    Stop,
+    Record {
+        enabled: Option<bool>,
+    },
+    SelectTrack {
+        index: usize,
+    },
+    SetVolume {
+        value: f64,
+    },
+    AdjustVolume {
+        delta: f64,
+    },
+    AdjustTrackVolume {
+        track: usize,
+        delta: f64,
+    },
+    SetPan {
+        value: f64,
+    },
+    AdjustPan {
+        delta: f64,
+    },
+    SetMute {
+        value: bool,
+    },
+    SetSolo {
+        value: bool,
+    },
+    SetSend {
+        index: usize,
+        value: f64,
+    },
+    AdjustSend {
+        index: usize,
+        delta: f64,
+    },
+    SetDeviceParameter {
+        device: usize,
+        parameter: usize,
+        value: f64,
+    },
+    AdjustDeviceParameter {
+        device: usize,
+        parameter: usize,
+        delta: f64,
+    },
+    SetDeviceOn {
+        device: usize,
+        enabled: bool,
+    },
+    LaunchClip {
+        track: usize,
+        slot: usize,
+    },
+    LaunchScene {
+        scene: usize,
+    },
+    SetTempo {
+        bpm: f64,
+    },
+    Refresh,
+}
+
 pub struct AbletonClient {
     control: UdpSocket,
     feedback: UdpSocket,
@@ -249,6 +318,44 @@ impl AbletonClient {
 
     pub fn refresh(&self) -> Result<()> {
         self.send("/live/refresh", &[])
+    }
+
+    /// Apply a serializable command from a host or the live-surface engine.
+    pub fn apply(&self, command: &AbletonCommand) -> Result<()> {
+        match command {
+            AbletonCommand::Play => self.play(),
+            AbletonCommand::Stop => self.stop(),
+            AbletonCommand::Record { enabled } => self.record(*enabled),
+            AbletonCommand::SelectTrack { index } => self.select_track(*index),
+            AbletonCommand::SetVolume { value } => self.set_volume(*value),
+            AbletonCommand::AdjustVolume { delta } => self.adjust_volume(*delta),
+            AbletonCommand::AdjustTrackVolume { track, delta } => {
+                self.adjust_track_volume(*track, *delta)
+            }
+            AbletonCommand::SetPan { value } => self.set_pan(*value),
+            AbletonCommand::AdjustPan { delta } => self.adjust_pan(*delta),
+            AbletonCommand::SetMute { value } => self.set_mute(*value),
+            AbletonCommand::SetSolo { value } => self.set_solo(*value),
+            AbletonCommand::SetSend { index, value } => self.set_send(*index, *value),
+            AbletonCommand::AdjustSend { index, delta } => self.adjust_send(*index, *delta),
+            AbletonCommand::SetDeviceParameter {
+                device,
+                parameter,
+                value,
+            } => self.set_device_parameter(*device, *parameter, *value),
+            AbletonCommand::AdjustDeviceParameter {
+                device,
+                parameter,
+                delta,
+            } => self.adjust_device_parameter(*device, *parameter, *delta),
+            AbletonCommand::SetDeviceOn { device, enabled } => {
+                self.set_device_on(*device, *enabled)
+            }
+            AbletonCommand::LaunchClip { track, slot } => self.launch_clip(*track, *slot),
+            AbletonCommand::LaunchScene { scene } => self.launch_scene(*scene),
+            AbletonCommand::SetTempo { bpm } => self.set_tempo(*bpm),
+            AbletonCommand::Refresh => self.refresh(),
+        }
     }
 
     /// Wait for the next `/live/state` message and decode its JSON payload.

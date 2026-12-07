@@ -1,4 +1,4 @@
-import type { AbletonSnapshot, Bootstrap, PageId } from "../types";
+import type { AbletonSnapshot, Bootstrap, LiveSnapshot, PageId } from "../types";
 import {
   Badge,
   BipolarMeter,
@@ -12,15 +12,21 @@ import {
 export function Dashboard({
   bootstrap,
   ableton,
+  liveStatus,
   onNavigate,
   onRefresh,
+  onStartLive,
+  onStopLive,
   onLedTest,
   onDisplayTest,
 }: {
   bootstrap: Bootstrap;
   ableton: AbletonSnapshot | null;
+  liveStatus: LiveSnapshot;
   onNavigate: (page: PageId) => void;
   onRefresh: () => void;
+  onStartLive: () => void;
+  onStopLive: () => void;
   onLedTest: (mode: "all" | "off") => void;
   onDisplayTest: (pattern: "amber" | "white" | "off") => void;
 }) {
@@ -114,6 +120,39 @@ export function Dashboard({
 
         <Card title="Live pages" subtitle="Active encoder layout in the desktop app">
           <div className="vstack">
+            <div className="list-row">
+              <div className="list-main">
+                <span className="list-title">Surface engine</span>
+                <span className="list-sub">
+                  {liveStatus.running
+                    ? `${liveStatus.page_name} ${liveStatus.page_position}/${liveStatus.page_count} / ${
+                        liveStatus.track_name ?? "no track"
+                      } / bank ${liveStatus.bank_start + 1}`
+                    : (liveStatus.error ?? "Stopped")}
+                </span>
+              </div>
+              <Badge
+                tone={liveStatus.running ? "good" : liveStatus.error ? "bad" : "warn"}
+              >
+                {liveStatus.running ? "running" : "stopped"}
+              </Badge>
+            </div>
+            <div className="hstack">
+              <Button
+                size="sm"
+                variant={liveStatus.running ? "danger" : "primary"}
+                onClick={liveStatus.running ? onStopLive : onStartLive}
+              >
+                {liveStatus.running ? "Stop surface" : "Start surface"}
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => onNavigate("live")}>
+                Edit pages
+              </Button>
+            </div>
+            <SectionTitle
+              title="Pages"
+              detail={`${bootstrap.live.pages.filter((page) => page.enabled).length} enabled`}
+            />
             {bootstrap.live.pages.map((page) => (
               <div className="list-row" key={page.id}>
                 <div className="list-main">
@@ -122,15 +161,12 @@ export function Dashboard({
                     {page.default && <span className="badge badge-accent">default</span>}
                   </span>
                   <span className="list-sub">
-                    {page.kind} · {page.enabled ? "enabled" : "disabled"}
+                    {page.kind} / {page.enabled ? "enabled" : "disabled"}
                   </span>
                 </div>
               </div>
             ))}
             <div className="hstack">
-              <Button size="sm" onClick={() => onNavigate("live")}>
-                Edit pages
-              </Button>
               <Button size="sm" variant="ghost" onClick={() => onNavigate("display")}>
                 Display settings
               </Button>

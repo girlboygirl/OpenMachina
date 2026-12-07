@@ -350,9 +350,18 @@ Status as of 2026-12-07.
 - The shell and device UI share `design/palette.json`. Generated outputs are
   `app/desktop/src/palette.css` and `crates/mk3-palette/src/lib.rs`, checked by
   `npm run palette:check` during the shell build.
+- `crates/mk3-live` is the reusable live-surface engine shared by `mk3-lab live`
+  and the Tauri host. The host starts it with the saved layout, applies page
+  order/names, channel slots, skipped device parameters and mixer navigation,
+  and restarts it when the layout or FPS settings change.
+- A live-surface lock file prevents the CLI and desktop host from driving the
+  MK3 simultaneously. The host waits for its OSC bridge before opening HID.
+- The native shell was launched with the in-process live surface: it acquired
+  the MK3, applied the saved layout, received Ableton state, restarted after a
+  page-name change, and stopped/started cleanly. Physical-control and display
+  acceptance still need the hands-on pass.
 - The shell renders without console errors in browser demo mode, and all shell
-  pages pass the Impeccable UI detector. Native-window and hardware interaction
-  still need the hands-on validation pass.
+  pages pass the Impeccable UI detector.
 
 ### Corrected assumptions
 
@@ -379,8 +388,8 @@ Status as of 2026-12-07.
 4. Add configurable live mappings, mute/solo shortcuts and pad colour feedback.
 5. Virtual MIDI routing helper (or document loopMIDI) for the standalone MIDI
    bridge.
-6. Wire the saved live layout and audio tap listener into the Tauri host, then
-   validate the shell and hardware controls together.
+6. Wire the audio tap listener into the Tauri host, then validate the shell and
+   live surface together on hardware.
 
 ### Working artifact layout
 
@@ -392,6 +401,7 @@ crates/mk3-config/         JSON profiles and validation
 crates/mk3-midi/           MIDI mapping engine
 crates/mk3-ableton/        OSC client and Ableton state types
 crates/mk3-palette/        Shared shell/device palette (generated)
+crates/mk3-live/           Reusable MK3 live-surface engine
 app/desktop/               Tauri 2 + React desktop shell
 app/ableton-remote/        Ableton Remote Script
 design/                    Canonical palette source

@@ -8,6 +8,7 @@ members = [
     "crates/mk3-midi",
     "crates/mk3-palette",
     "crates/mk3-ableton",
+    "crates/mk3-live",
     "tools/mk3-lab",
     "app/desktop/src-tauri",
 ]
@@ -22,6 +23,7 @@ rust-version = "1.85"
 anyhow = "1"
 ab_glyph = "0.2"
 clap = { version = "4", features = ["derive"] }
+fs2 = "0.4"
 hidapi = "2"
 midir = "0.10"
 rusb = "0.9"

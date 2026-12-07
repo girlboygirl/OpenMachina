@@ -8,6 +8,7 @@ import type {
   Bootstrap,
   HardwareInfo,
   LiveConfig,
+  LiveSnapshot,
   Profile,
 } from "./types";
 
@@ -162,6 +163,24 @@ const mockAbleton: AbletonSnapshot = {
   feedback_port: 57132,
   error: null,
   state: mockAbletonState,
+  state_seq: 1,
+};
+
+const mockLiveStatus: LiveSnapshot = {
+  running: true,
+  hardware_connected: true,
+  ableton_connected: true,
+  page: "channel",
+  page_name: "Channel",
+  page_position: 1,
+  page_count: 3,
+  track_index: 0,
+  track_name: "1-Operator",
+  bank_start: 0,
+  focus: 0,
+  device_index: 0,
+  device_name: "Operator",
+  error: null,
 };
 
 export const mockBootstrap: Bootstrap = {
@@ -172,6 +191,7 @@ export const mockBootstrap: Bootstrap = {
   profile: mockProfile,
   hardware: mockHardware,
   ableton: mockAbleton,
+  live_status: mockLiveStatus,
   midi_ports: ["Maschine MK3 Ctrl MIDI", "Microsoft GS Wavetable Synth"],
 };
 
@@ -212,6 +232,31 @@ export async function getAbletonStatus(): Promise<AbletonSnapshot> {
   return invoke<AbletonSnapshot>("get_ableton_status");
 }
 
+export async function getLiveStatus(): Promise<LiveSnapshot> {
+  if (!isTauri) return structuredClone(mockLiveStatus);
+  return invoke<LiveSnapshot>("get_live_status");
+}
+
+export async function startLive(): Promise<LiveSnapshot> {
+  if (!isTauri) return structuredClone(mockLiveStatus);
+  return invoke<LiveSnapshot>("start_live");
+}
+
+export async function stopLive(): Promise<LiveSnapshot> {
+  if (!isTauri) {
+    return {
+      ...structuredClone(mockLiveStatus),
+      running: false,
+      hardware_connected: false,
+      ableton_connected: false,
+      track_index: null,
+      track_name: null,
+      error: null,
+    };
+  }
+  return invoke<LiveSnapshot>("stop_live");
+}
+
 export async function refreshHardware(): Promise<HardwareInfo> {
   if (!isTauri) return structuredClone(mockHardware);
   return invoke<HardwareInfo>("refresh_hardware");
@@ -241,4 +286,11 @@ export async function subscribeAbleton(
 ): Promise<UnlistenFn> {
   if (!isTauri) return () => {};
   return listen<AbletonSnapshot>("ableton-state", (event) => callback(event.payload));
+}
+
+export async function subscribeLive(
+  callback: (snapshot: LiveSnapshot) => void,
+): Promise<UnlistenFn> {
+  if (!isTauri) return () => {};
+  return listen<LiveSnapshot>("live-state", (event) => callback(event.payload));
 }

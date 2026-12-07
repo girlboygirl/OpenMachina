@@ -5,6 +5,7 @@ import type {
   AppSettings,
   Bootstrap,
   LiveConfig,
+  LiveSnapshot,
   PageId,
   Profile,
 } from "./types";
@@ -20,7 +21,10 @@ import {
   saveProfile,
   saveSettings,
   sendAbleton,
+  startLive,
+  stopLive,
   subscribeAbleton,
+  subscribeLive,
 } from "./api";
 import { Badge, Button } from "./components";
 import { Dashboard } from "./pages/Dashboard";
@@ -66,6 +70,7 @@ function pageFromHash(): PageId {
 export default function App() {
   const [bootstrap, setBootstrap] = useState<Bootstrap | null>(null);
   const [ableton, setAbleton] = useState<AbletonSnapshot | null>(null);
+  const [liveStatus, setLiveStatus] = useState<LiveSnapshot | null>(null);
   const [page, setPageState] = useState<PageId>(() => pageFromHash());
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<Toast>(null);
@@ -92,6 +97,7 @@ export default function App() {
       const data = await loadBootstrap();
       setBootstrap(data);
       setAbleton(data.ableton);
+      setLiveStatus(data.live_status);
     } catch (cause) {
       setError(String(cause));
     }
@@ -104,6 +110,14 @@ export default function App() {
   useEffect(() => {
     let unlisten: (() => void) | undefined;
     void subscribeAbleton((snapshot) => setAbleton(snapshot)).then((stop) => {
+      unlisten = stop;
+    });
+    return () => unlisten?.();
+  }, []);
+
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    void subscribeLive((snapshot) => setLiveStatus(snapshot)).then((stop) => {
       unlisten = stop;
     });
     return () => unlisten?.();
@@ -148,6 +162,24 @@ export default function App() {
       await saveProfile(profile);
       setBootstrap((current) => (current ? { ...current, profile } : current));
       notify("success", "MIDI profile saved");
+    } catch (cause) {
+      notify("error", String(cause));
+    }
+  }
+
+  async function handleStartLive() {
+    try {
+      setLiveStatus(await startLive());
+      notify("success", "Live surface started");
+    } catch (cause) {
+      notify("error", String(cause));
+    }
+  }
+
+  async function handleStopLive() {
+    try {
+      setLiveStatus(await stopLive());
+      notify("success", "Live surface stopped");
     } catch (cause) {
       notify("error", String(cause));
     }
@@ -284,8 +316,11 @@ export default function App() {
             <Dashboard
               bootstrap={bootstrap}
               ableton={ableton}
+              liveStatus={liveStatus ?? bootstrap.live_status}
               onNavigate={setPage}
               onRefresh={() => void handleRefresh()}
+              onStartLive={() => void handleStartLive()}
+              onStopLive={() => void handleStopLive()}
               onLedTest={(mode) => void handleLedTest(mode)}
               onDisplayTest={(pattern) => void handleDisplayTest(pattern)}
             />

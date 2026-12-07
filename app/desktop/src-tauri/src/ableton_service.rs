@@ -3,8 +3,8 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use mk3_ableton::{AbletonClient, AbletonState};
-use serde::{Deserialize, Serialize};
+use mk3_ableton::{AbletonClient, AbletonCommand, AbletonState};
+use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
 use crate::config::AppSettings;
@@ -16,6 +16,8 @@ pub struct AbletonSnapshot {
     pub feedback_port: u16,
     pub error: Option<String>,
     pub state: Option<AbletonState>,
+    /// Monotonic counter for consumers that need each state packet once.
+    pub state_seq: u64,
 }
 
 impl AbletonSnapshot {
@@ -26,72 +28,9 @@ impl AbletonSnapshot {
             feedback_port: settings.ableton_feedback_port,
             error,
             state: None,
+            state_seq: 0,
         }
     }
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
-pub enum AbletonCommand {
-    Play,
-    Stop,
-    Record {
-        enabled: Option<bool>,
-    },
-    SelectTrack {
-        index: usize,
-    },
-    SetVolume {
-        value: f64,
-    },
-    AdjustVolume {
-        delta: f64,
-    },
-    SetPan {
-        value: f64,
-    },
-    AdjustPan {
-        delta: f64,
-    },
-    SetMute {
-        value: bool,
-    },
-    SetSolo {
-        value: bool,
-    },
-    SetSend {
-        index: usize,
-        value: f64,
-    },
-    AdjustSend {
-        index: usize,
-        delta: f64,
-    },
-    SetDeviceParameter {
-        device: usize,
-        parameter: usize,
-        value: f64,
-    },
-    AdjustDeviceParameter {
-        device: usize,
-        parameter: usize,
-        delta: f64,
-    },
-    SetDeviceOn {
-        device: usize,
-        enabled: bool,
-    },
-    LaunchClip {
-        track: usize,
-        slot: usize,
-    },
-    LaunchScene {
-        scene: usize,
-    },
-    SetTempo {
-        bpm: f64,
-    },
-    Refresh,
 }
 
 pub fn start(
@@ -105,6 +44,7 @@ pub fn start(
         .spawn(move || {
             let mut client: Option<AbletonClient> = None;
             let mut last_attempt = Instant::now() - Duration::from_secs(10);
+            let mut state_seq = 0u64;
 
             loop {
                 if client.is_none() && last_attempt.elapsed() >= Duration::from_secs(2) {
@@ -115,14 +55,18 @@ pub fn start(
                     ) {
                         Ok(new_client) => {
                             client = Some(new_client);
-                            let snapshot = AbletonSnapshot {
-                                connected: true,
-                                control_port: settings.ableton_control_port,
-                                feedback_port: settings.ableton_feedback_port,
-                                error: None,
-                                state: None,
-                            };
-                            publish(&app, &status, snapshot);
+                            publish(
+                                &app,
+                                &status,
+                                AbletonSnapshot {
+                                    connected: true,
+                                    control_port: settings.ableton_control_port,
+                                    feedback_port: settings.ableton_feedback_port,
+                                    error: None,
+                                    state: None,
+                                    state_seq: 0,
+                                },
+                            );
                         }
                         Err(error) => {
                             publish(
@@ -139,7 +83,7 @@ pub fn start(
 
                 while let Ok(command) = rx.try_recv() {
                     if let Some(active) = client.as_ref()
-                        && let Err(error) = apply(active, command)
+                        && let Err(error) = active.apply(&command)
                     {
                         publish(
                             &app,
@@ -150,6 +94,7 @@ pub fn start(
                                 feedback_port: settings.ableton_feedback_port,
                                 error: Some(format!("{error:#}")),
                                 state: None,
+                                state_seq: 0,
                             },
                         );
                     }
@@ -158,6 +103,7 @@ pub fn start(
                 if let Some(active) = client.as_ref() {
                     match active.recv_state(Duration::from_millis(150)) {
                         Ok(Some(state)) => {
+                            state_seq += 1;
                             publish(
                                 &app,
                                 &status,
@@ -167,6 +113,7 @@ pub fn start(
                                     feedback_port: settings.ableton_feedback_port,
                                     error: None,
                                     state: Some(state),
+                                    state_seq,
                                 },
                             );
                         }
@@ -197,36 +144,4 @@ fn publish(app: &AppHandle, status: &Arc<Mutex<AbletonSnapshot>>, snapshot: Able
         *guard = snapshot.clone();
     }
     let _ = app.emit("ableton-state", &snapshot);
-}
-
-fn apply(client: &AbletonClient, command: AbletonCommand) -> anyhow::Result<()> {
-    match command {
-        AbletonCommand::Play => client.play(),
-        AbletonCommand::Stop => client.stop(),
-        AbletonCommand::Record { enabled } => client.record(enabled),
-        AbletonCommand::SelectTrack { index } => client.select_track(index),
-        AbletonCommand::SetVolume { value } => client.set_volume(value),
-        AbletonCommand::AdjustVolume { delta } => client.adjust_volume(delta),
-        AbletonCommand::SetPan { value } => client.set_pan(value),
-        AbletonCommand::AdjustPan { delta } => client.adjust_pan(delta),
-        AbletonCommand::SetMute { value } => client.set_mute(value),
-        AbletonCommand::SetSolo { value } => client.set_solo(value),
-        AbletonCommand::SetSend { index, value } => client.set_send(index, value),
-        AbletonCommand::AdjustSend { index, delta } => client.adjust_send(index, delta),
-        AbletonCommand::SetDeviceParameter {
-            device,
-            parameter,
-            value,
-        } => client.set_device_parameter(device, parameter, value),
-        AbletonCommand::AdjustDeviceParameter {
-            device,
-            parameter,
-            delta,
-        } => client.adjust_device_parameter(device, parameter, delta),
-        AbletonCommand::SetDeviceOn { device, enabled } => client.set_device_on(device, enabled),
-        AbletonCommand::LaunchClip { track, slot } => client.launch_clip(track, slot),
-        AbletonCommand::LaunchScene { scene } => client.launch_scene(scene),
-        AbletonCommand::SetTempo { bpm } => client.set_tempo(bpm),
-        AbletonCommand::Refresh => client.refresh(),
-    }
 }

@@ -1,8 +1,9 @@
 use std::fs;
 use std::path::PathBuf;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use mk3_config::Profile;
+use mk3_live::LiveConfig;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone)]
@@ -54,134 +55,6 @@ impl Default for AppSettings {
             demo_mode: false,
             ableton_auto_connect: true,
         }
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct LiveConfig {
-    pub version: u32,
-    pub pages: Vec<LivePage>,
-    pub channel_slots: Vec<ChannelSlot>,
-    pub skip_device_parameters: Vec<String>,
-    pub mixer_bank_size: usize,
-    pub wheel_step: i32,
-    pub arrow_step: usize,
-}
-
-impl Default for LiveConfig {
-    fn default() -> Self {
-        Self {
-            version: 1,
-            pages: vec![
-                LivePage {
-                    id: "channel".to_string(),
-                    name: "Channel".to_string(),
-                    kind: LivePageKind::Channel,
-                    enabled: true,
-                    default: true,
-                },
-                LivePage {
-                    id: "device".to_string(),
-                    name: "Device".to_string(),
-                    kind: LivePageKind::Device,
-                    enabled: true,
-                    default: false,
-                },
-                LivePage {
-                    id: "mixer".to_string(),
-                    name: "Mixer".to_string(),
-                    kind: LivePageKind::Mixer,
-                    enabled: true,
-                    default: false,
-                },
-            ],
-            channel_slots: vec![
-                ChannelSlot::new("Volume", ChannelAction::Volume),
-                ChannelSlot::new("Pan", ChannelAction::Pan),
-                ChannelSlot::new("Send A", ChannelAction::Send { index: 0 }),
-                ChannelSlot::new("Send B", ChannelAction::Send { index: 1 }),
-                ChannelSlot::new("Send C", ChannelAction::Send { index: 2 }),
-                ChannelSlot::new("Send D", ChannelAction::Send { index: 3 }),
-                ChannelSlot::new("Send E", ChannelAction::Send { index: 4 }),
-                ChannelSlot::new("Send F", ChannelAction::Send { index: 5 }),
-            ],
-            skip_device_parameters: vec!["Device On".to_string()],
-            mixer_bank_size: 8,
-            wheel_step: 1,
-            arrow_step: 8,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct LivePage {
-    pub id: String,
-    pub name: String,
-    pub kind: LivePageKind,
-    pub enabled: bool,
-    #[serde(default)]
-    pub default: bool,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum LivePageKind {
-    Channel,
-    Device,
-    Mixer,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ChannelSlot {
-    pub label: String,
-    pub action: ChannelAction,
-}
-
-impl ChannelSlot {
-    pub fn new(label: &str, action: ChannelAction) -> Self {
-        Self {
-            label: label.to_string(),
-            action,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
-pub enum ChannelAction {
-    Volume,
-    Pan,
-    Send { index: usize },
-    Disabled,
-}
-
-impl LiveConfig {
-    pub fn validate(&self) -> Result<()> {
-        if self.pages.is_empty() {
-            bail!("at least one live page is required");
-        }
-        if self.channel_slots.len() > 8 {
-            bail!("channel page supports at most eight encoder slots");
-        }
-        if !(1..=8).contains(&self.mixer_bank_size) {
-            bail!("mixer bank size must be between 1 and 8");
-        }
-        if self.wheel_step == 0 || self.arrow_step == 0 {
-            bail!("navigation steps must be non-zero");
-        }
-        let mut ids = std::collections::HashSet::new();
-        for page in &self.pages {
-            if page.id.trim().is_empty() {
-                bail!("page ids must not be empty");
-            }
-            if !ids.insert(page.id.as_str()) {
-                bail!("duplicate page id: {}", page.id);
-            }
-        }
-        if self.pages.iter().filter(|page| page.default).count() > 1 {
-            bail!("only one page may be the default");
-        }
-        Ok(())
     }
 }
 

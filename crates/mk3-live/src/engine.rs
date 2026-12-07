@@ -1,0 +1,1287 @@
+//! Reusable MK3 live-surface engine.
+//!
+//! Pages:
+//! - Channel: configured selected-track volume, pan and send slots.
+//! - Device: eight parameters of the selected device. `Device On` is excluded
+//!   from the encoders and moved to the `d8` button.
+//! - Mixer: a bank of track volumes. The master wheel moves focus by
+//!   `wheel_step`; the left/right arrows move by `arrow_step`.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
+
+use anyhow::{Context, Result};
+use mk3_ableton::{AbletonCommand, AbletonState, DeviceState, ParameterState};
+use mk3_display::Canvas;
+use mk3_hardware::{DeviceEvent, Mk3Display, Mk3Hid};
+use mk3_midi::{ControlTracker, InputEvent};
+use mk3_palette as palette;
+use mk3_protocol::{
+    ColorRgb, ControllerConfig, DISPLAY_WIDTH, DisplayFormat, DisplayId, blank_button_leds,
+    set_named_button_led,
+};
+
+use crate::bridge::AbletonBridge;
+use crate::config::{ChannelAction, LiveConfig, LivePageKind, MAX_SEND_INDEX};
+use crate::lock::LiveLock;
+use crate::status::{LiveSnapshot, LiveStatusSink};
+
+const BG: u16 = palette::BG.rgb565();
+const PANEL: u16 = palette::PANEL.rgb565();
+const BORDER: u16 = palette::LINE.rgb565();
+const WHITE: u16 = palette::TEXT.rgb565();
+const GRAY: u16 = palette::MUTED.rgb565();
+const DIM: u16 = palette::DIM.rgb565();
+const GREEN: u16 = palette::GOOD.rgb565();
+const CYAN: u16 = palette::ACCENT_ALT.rgb565();
+const YELLOW: u16 = palette::WARN.rgb565();
+const RED: u16 = palette::BAD.rgb565();
+
+const VOLUME_STEP: f64 = 0.001;
+const PAN_STEP: f64 = 0.002;
+const SEND_STEP: f64 = 0.001;
+const PARAMETER_STEP: f64 = 0.002;
+const FLUSH_INTERVAL: Duration = Duration::from_millis(100);
+const STATUS_INTERVAL: Duration = Duration::from_millis(500);
+const ENCODER_CELLS: usize = 8;
+const PAGE_LED_DIM: u8 = 4;
+const NAV_LED_DIM: u8 = 3;
+
+/// Options for one live-surface run.
+#[derive(Clone)]
+pub struct RunOptions {
+    pub fps: u32,
+    pub no_display: bool,
+    pub stop: Arc<std::sync::atomic::AtomicBool>,
+    pub max_duration: Option<Duration>,
+    pub on_status: Option<LiveStatusSink>,
+}
+
+impl Default for RunOptions {
+    fn default() -> Self {
+        Self {
+            fps: 15,
+            no_display: false,
+            stop: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            max_duration: None,
+            on_status: None,
+        }
+    }
+}
+
+struct ViewState {
+    page: LivePageKind,
+    device: usize,
+    bank_start: usize,
+    focus: usize,
+}
+
+impl ViewState {
+    fn new(live: &LiveConfig) -> Self {
+        Self {
+            page: live.default_kind(),
+            device: 0,
+            bank_start: 0,
+            focus: 0,
+        }
+    }
+
+    fn sync_to_track(&mut self, track: i32, bank_size: usize) {
+        if track >= 0 {
+            self.focus = track as usize;
+            self.bank_start = (self.focus / bank_size) * bank_size;
+        }
+    }
+
+    fn enter(&mut self, page: LivePageKind, live: &LiveConfig, state: &AbletonState) {
+        if live.has_page(page) {
+            self.page = page;
+            self.sync_to_track(state.selected_track, live.mixer_bank_size);
+        }
+    }
+}
+
+#[derive(Default)]
+struct PendingMixer {
+    track: Option<usize>,
+    device: Option<usize>,
+    volume: f64,
+    pan: f64,
+    sends: [f64; MAX_SEND_INDEX],
+    parameters: [f64; ENCODER_CELLS],
+    track_volumes: BTreeMap<usize, f64>,
+}
+
+impl PendingMixer {
+    fn clear(&mut self) {
+        *self = Self::default();
+    }
+
+    fn clear_selected(&mut self) {
+        self.track = None;
+        self.volume = 0.0;
+        self.pan = 0.0;
+        self.sends = [0.0; MAX_SEND_INDEX];
+        self.clear_parameters();
+    }
+
+    fn clear_parameters(&mut self) {
+        self.device = None;
+        self.parameters = [0.0; ENCODER_CELLS];
+    }
+}
+
+pub fn run(bridge: Arc<dyn AbletonBridge>, live: LiveConfig, options: RunOptions) -> Result<()> {
+    live.validate()?;
+    let _lock = LiveLock::acquire()?;
+    let config = ControllerConfig::load_embedded()?;
+    let hid = Mk3Hid::open().context("Maschine MK3 HID collection not found")?;
+    let reader = hid.spawn_reader(config.clone(), options.stop.clone())?;
+    let mut leds_ok = true;
+    let mut last_error: Option<String> = None;
+
+    let mut display = if options.no_display {
+        None
+    } else {
+        match Mk3Display::open() {
+            Ok(display) => Some(display),
+            Err(error) => {
+                last_error = Some(format!("Display unavailable: {error:#}"));
+                None
+            }
+        }
+    };
+    let mut left = Canvas::mk3();
+    let mut right = Canvas::mk3();
+
+    let mut state = AbletonState::default();
+    let mut have_state = false;
+    let mut hardware_connected = true;
+    let mut view = ViewState::new(&live);
+    let mut last_selected_track = i32::MIN;
+    let mut last_encoder = Instant::now() - Duration::from_secs(1);
+    let mut pending = PendingMixer::default();
+    let mut last_flush = Instant::now();
+    let mut tracker = ControlTracker::new();
+    let mut last_render = Instant::now() - Duration::from_secs(1);
+    let render_period = Duration::from_secs_f32(1.0 / options.fps.max(1) as f32);
+    let started = Instant::now();
+    let mut last_status = Instant::now() - STATUS_INTERVAL;
+    let mut fatal_error: Option<anyhow::Error> = None;
+
+    publish_status(
+        &options,
+        &live,
+        &view,
+        &state,
+        have_state,
+        hardware_connected,
+        last_error.as_deref(),
+    );
+
+    loop {
+        if options.stop.load(Ordering::Relaxed) {
+            break;
+        }
+        if let Some(max_duration) = options.max_duration
+            && started.elapsed() >= max_duration
+        {
+            break;
+        }
+
+        if let Some(mut next) = bridge.take_state() {
+            let preserve = last_encoder.elapsed() < Duration::from_millis(400)
+                && next.selected_track == state.selected_track;
+            let local_track = state.selected_track().cloned();
+            let local_volumes: Vec<f64> = state.tracks.iter().map(|track| track.volume).collect();
+            let local_devices = state.devices.clone();
+
+            if preserve {
+                for (index, volume) in local_volumes.iter().enumerate() {
+                    if let Some(track) = next.tracks.get_mut(index) {
+                        track.volume = *volume;
+                    }
+                }
+                if let Some(local) = local_track
+                    && let Some(track) = next.tracks.get_mut(state.selected_track as usize)
+                {
+                    track.pan = local.pan;
+                    track.sends = local.sends;
+                }
+                if !local_devices.is_empty() {
+                    next.devices = local_devices;
+                }
+            }
+
+            state = next;
+            if !have_state {
+                have_state = true;
+                view.sync_to_track(state.selected_track, live.mixer_bank_size);
+            }
+            if view.device >= state.devices.len() {
+                view.device = state.devices.len().saturating_sub(1);
+            }
+            if last_selected_track != state.selected_track {
+                last_selected_track = state.selected_track;
+                view.sync_to_track(state.selected_track, live.mixer_bank_size);
+            }
+        }
+
+        while let Ok(event) = reader.events.try_recv() {
+            match event {
+                DeviceEvent::Connected => {
+                    hardware_connected = true;
+                    last_error = None;
+                }
+                DeviceEvent::Controls(frame) => {
+                    for input in tracker.update_controls(&frame) {
+                        if matches!(&input, InputEvent::Encoder { .. }) {
+                            last_encoder = Instant::now();
+                        }
+                        handle_input(
+                            bridge.as_ref(),
+                            &live,
+                            &mut state,
+                            &mut pending,
+                            &mut view,
+                            input,
+                        )?;
+                    }
+                }
+                DeviceEvent::Pads(report) => {
+                    for input in tracker.update_pads(&report) {
+                        handle_input(
+                            bridge.as_ref(),
+                            &live,
+                            &mut state,
+                            &mut pending,
+                            &mut view,
+                            input,
+                        )?;
+                    }
+                }
+                DeviceEvent::Disconnected(error) => {
+                    hardware_connected = false;
+                    last_error = Some(format!("MK3 disconnected: {error}"));
+                    fatal_error = Some(anyhow::anyhow!("MK3 disconnected: {error}"));
+                    break;
+                }
+                DeviceEvent::Error(error) => {
+                    last_error = Some(format!("MK3 input error: {error}"));
+                }
+            }
+        }
+        if fatal_error.is_some() {
+            break;
+        }
+
+        if last_flush.elapsed() >= FLUSH_INTERVAL {
+            flush_mixer(bridge.as_ref(), &mut pending, &state, &live, &view)?;
+            last_flush = Instant::now();
+        }
+
+        if last_render.elapsed() >= render_period {
+            last_render = Instant::now();
+            draw_state(&mut left, &mut right, &state, &view, have_state, &live);
+            if let Some(active) = display.as_ref() {
+                let result = send_updates(active, DisplayId::Left, &mut left)
+                    .and_then(|_| send_updates(active, DisplayId::Right, &mut right));
+                if let Err(error) = result {
+                    last_error = Some(format!("Display lost: {error:#}"));
+                    display = None;
+                }
+            }
+            if leds_ok && let Err(error) = update_leds(&hid, &config, &state, have_state, &view) {
+                last_error = Some(format!("LED update failed: {error:#}"));
+                leds_ok = false;
+            }
+        }
+
+        if last_status.elapsed() >= STATUS_INTERVAL {
+            last_status = Instant::now();
+            publish_status(
+                &options,
+                &live,
+                &view,
+                &state,
+                have_state,
+                hardware_connected,
+                last_error.as_deref(),
+            );
+        }
+
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    flush_mixer(bridge.as_ref(), &mut pending, &state, &live, &view)?;
+    // Do not leave transport/group/pad LEDs stuck on after the process exits.
+    let _ = update_leds(
+        &hid,
+        &config,
+        &AbletonState::default(),
+        false,
+        &ViewState::new(&live),
+    );
+    if let Some(sink) = &options.on_status {
+        let mut snapshot = LiveSnapshot::stopped();
+        snapshot.error = last_error.clone();
+        sink(snapshot);
+    }
+    if let Some(error) = fatal_error {
+        return Err(error);
+    }
+    Ok(())
+}
+
+fn publish_status(
+    options: &RunOptions,
+    live: &LiveConfig,
+    view: &ViewState,
+    state: &AbletonState,
+    have_state: bool,
+    hardware_connected: bool,
+    error: Option<&str>,
+) {
+    let Some(sink) = &options.on_status else {
+        return;
+    };
+    let track = state.selected_track();
+    let device = state.devices.get(view.device);
+    let (page_position, page_count) = live.page_position(view.page);
+    sink(LiveSnapshot {
+        running: true,
+        hardware_connected,
+        ableton_connected: have_state,
+        page: view.page,
+        page_name: live.page_name(view.page).to_string(),
+        page_position,
+        page_count,
+        track_index: track.map(|_| state.selected_track.max(0) as usize),
+        track_name: track.map(|track| track.name.clone()),
+        bank_start: view.bank_start,
+        focus: view.focus,
+        device_index: view.device,
+        device_name: device.map(|device| device.name.clone()),
+        error: error.map(str::to_string),
+    });
+}
+
+fn handle_input(
+    bridge: &dyn AbletonBridge,
+    live: &LiveConfig,
+    state: &mut AbletonState,
+    pending: &mut PendingMixer,
+    view: &mut ViewState,
+    input: InputEvent,
+) -> Result<()> {
+    match input {
+        InputEvent::Button { name, pressed } if pressed => {
+            if name == "mixer" {
+                pending.clear();
+                view.enter(LivePageKind::Mixer, live, state);
+            } else if name == "plugin" {
+                pending.clear();
+                view.enter(LivePageKind::Device, live, state);
+            } else if name == "channelMidi" {
+                pending.clear();
+                view.enter(LivePageKind::Channel, live, state);
+            } else if name == "play" {
+                bridge.send(AbletonCommand::Play)?;
+            } else if name == "stop" {
+                bridge.send(AbletonCommand::Stop)?;
+            } else if name == "recCountIn" {
+                bridge.send(AbletonCommand::Record { enabled: None })?;
+            } else if name == "muteChoke" {
+                let muted = !state
+                    .selected_track()
+                    .map(|track| track.mute)
+                    .unwrap_or(false);
+                bridge.send(AbletonCommand::SetMute { value: muted })?;
+                if let Some(track) = state.tracks.get_mut(state.selected_track.max(0) as usize) {
+                    track.mute = muted;
+                }
+            } else if name == "solo" {
+                let solo = !state
+                    .selected_track()
+                    .map(|track| track.solo)
+                    .unwrap_or(false);
+                bridge.send(AbletonCommand::SetSolo { value: solo })?;
+                if let Some(track) = state.tracks.get_mut(state.selected_track.max(0) as usize) {
+                    track.solo = solo;
+                }
+            } else if let Some(index) = name
+                .strip_prefix('g')
+                .and_then(|value| value.parse::<usize>().ok())
+            {
+                pending.clear();
+                let track = if view.page == LivePageKind::Mixer {
+                    view.bank_start + index.saturating_sub(1)
+                } else {
+                    index.saturating_sub(1)
+                };
+                select_track(bridge, live, state, view, track)?;
+            } else if name == "arrowLeft" || name == "arrowRight" {
+                pending.clear();
+                if view.page == LivePageKind::Mixer {
+                    let step = if name == "arrowRight" {
+                        live.arrow_step as i32
+                    } else {
+                        -(live.arrow_step as i32)
+                    };
+                    let bank_size = live.mixer_bank_size;
+                    let max_bank = state.tracks.len().saturating_sub(1) / bank_size * bank_size;
+                    let next = (view.bank_start as i32 + step).clamp(0, max_bank as i32) as usize;
+                    view.bank_start = next;
+                    view.focus = next;
+                    select_track(bridge, live, state, view, next)?;
+                } else {
+                    let step = if name == "arrowRight" { 1 } else { -1 };
+                    let next = (state.selected_track + step)
+                        .clamp(0, state.tracks.len().saturating_sub(1) as i32)
+                        as usize;
+                    select_track(bridge, live, state, view, next)?;
+                }
+            } else if name == "d1" {
+                pending.clear_parameters();
+                view.device = view.device.saturating_sub(1);
+            } else if name == "d2" {
+                pending.clear_parameters();
+                view.device = view
+                    .device
+                    .saturating_add(1)
+                    .min(state.devices.len().saturating_sub(1));
+            } else if name == "d8" {
+                if let Some(device) = state.devices.get_mut(view.device) {
+                    let enabled = device
+                        .parameters
+                        .iter()
+                        .find(|parameter| parameter.name == "Device On")
+                        .map(|parameter| parameter.value < 0.5)
+                        .unwrap_or(true);
+                    bridge.send(AbletonCommand::SetDeviceOn {
+                        device: view.device,
+                        enabled,
+                    })?;
+                    if let Some(parameter) = device
+                        .parameters
+                        .iter_mut()
+                        .find(|parameter| parameter.name == "Device On")
+                    {
+                        parameter.value = if enabled { 1.0 } else { 0.0 };
+                    }
+                }
+            } else if name == "scene" {
+                bridge.send(AbletonCommand::LaunchScene { scene: 0 })?;
+            }
+        }
+        InputEvent::Pad { pad, pressed, .. } if pressed => {
+            bridge.send(AbletonCommand::LaunchClip {
+                track: state.selected_track.max(0) as usize,
+                slot: pad as usize,
+            })?;
+        }
+        InputEvent::Encoder {
+            name,
+            delta,
+            absolute: _,
+        } if delta != 0 => {
+            handle_encoder(bridge, live, state, pending, view, &name, delta)?;
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+fn handle_encoder(
+    bridge: &dyn AbletonBridge,
+    live: &LiveConfig,
+    state: &mut AbletonState,
+    pending: &mut PendingMixer,
+    view: &mut ViewState,
+    name: &str,
+    delta: i16,
+) -> Result<()> {
+    if name == "master" {
+        pending.clear();
+        let count = state.tracks.len();
+        if count == 0 {
+            return Ok(());
+        }
+        if view.page == LivePageKind::Mixer {
+            let next = (view.focus as i32 + i32::from(delta) * live.wheel_step)
+                .clamp(0, count as i32 - 1) as usize;
+            view.focus = next;
+            view.bank_start = (next / live.mixer_bank_size) * live.mixer_bank_size;
+            select_track(bridge, live, state, view, next)?;
+        } else {
+            let next =
+                (state.selected_track + i32::from(delta)).clamp(0, count as i32 - 1) as usize;
+            select_track(bridge, live, state, view, next)?;
+        }
+        return Ok(());
+    }
+
+    let Some(encoder) = encoder_index(name) else {
+        return Ok(());
+    };
+    let Some(track_index) = usize::try_from(state.selected_track).ok() else {
+        return Ok(());
+    };
+    if state.tracks.get(track_index).is_none() {
+        return Ok(());
+    }
+
+    match view.page {
+        LivePageKind::Channel => {
+            let Some(slot) = live.channel_slot(encoder) else {
+                return Ok(());
+            };
+            let delta = f64::from(delta);
+            pending.track = Some(track_index);
+            match slot.action {
+                ChannelAction::Volume => {
+                    let step = delta * VOLUME_STEP;
+                    pending.volume += step;
+                    if let Some(track) = state.tracks.get_mut(track_index) {
+                        track.volume = (track.volume + step).clamp(0.0, 1.0);
+                    }
+                }
+                ChannelAction::Pan => {
+                    let step = delta * PAN_STEP;
+                    pending.pan += step;
+                    if let Some(track) = state.tracks.get_mut(track_index) {
+                        track.pan = (track.pan + step).clamp(-1.0, 1.0);
+                    }
+                }
+                ChannelAction::Send { index } => {
+                    if index < pending.sends.len() {
+                        let step = delta * SEND_STEP;
+                        if let Some(track) = state.tracks.get_mut(track_index)
+                            && let Some(parameter) = track.sends.get_mut(index)
+                        {
+                            pending.sends[index] += step;
+                            *parameter = (*parameter + step).clamp(0.0, 1.0);
+                        }
+                    }
+                }
+                ChannelAction::Disabled => {}
+            }
+        }
+        LivePageKind::Device => {
+            let Some(device) = state.devices.get_mut(view.device) else {
+                return Ok(());
+            };
+            let indices = filtered_parameter_indices(device, live);
+            let Some(original_index) = indices.get(encoder).copied() else {
+                return Ok(());
+            };
+            let Some(parameter) = device.parameters.get_mut(original_index) else {
+                return Ok(());
+            };
+            let step = f64::from(delta) * PARAMETER_STEP;
+            pending.track = Some(track_index);
+            pending.device = Some(view.device);
+            pending.parameters[encoder] += step;
+            let range = parameter.max - parameter.min;
+            let normalized = if range.abs() > f64::EPSILON {
+                (parameter.value - parameter.min) / range
+            } else {
+                0.0
+            };
+            let next = (normalized + step).clamp(0.0, 1.0);
+            parameter.value = parameter.min + next * range;
+        }
+        LivePageKind::Mixer => {
+            if encoder >= live.mixer_bank_size {
+                return Ok(());
+            }
+            let track = view.bank_start + encoder;
+            let Some(parameter) = state.tracks.get_mut(track) else {
+                return Ok(());
+            };
+            let step = f64::from(delta) * VOLUME_STEP;
+            *pending.track_volumes.entry(track).or_insert(0.0) += step;
+            parameter.volume = (parameter.volume + step).clamp(0.0, 1.0);
+        }
+    }
+    Ok(())
+}
+
+fn select_track(
+    bridge: &dyn AbletonBridge,
+    live: &LiveConfig,
+    state: &mut AbletonState,
+    view: &mut ViewState,
+    track: usize,
+) -> Result<()> {
+    if state.tracks.is_empty() {
+        return Ok(());
+    }
+    let track = track.min(state.tracks.len() - 1);
+    bridge.send(AbletonCommand::SelectTrack { index: track })?;
+    state.selected_track = track as i32;
+    view.focus = track;
+    view.bank_start = (track / live.mixer_bank_size) * live.mixer_bank_size;
+    Ok(())
+}
+
+fn flush_mixer(
+    bridge: &dyn AbletonBridge,
+    pending: &mut PendingMixer,
+    state: &AbletonState,
+    live: &LiveConfig,
+    view: &ViewState,
+) -> Result<()> {
+    if let Some(pending_track) = pending.track {
+        let selected = usize::try_from(state.selected_track).ok();
+        if selected != Some(pending_track) {
+            pending.clear_selected();
+        } else {
+            if pending.volume.abs() > 1.0e-12 {
+                bridge.send(AbletonCommand::AdjustVolume {
+                    delta: pending.volume,
+                })?;
+                pending.volume = 0.0;
+            }
+            if pending.pan.abs() > 1.0e-12 {
+                bridge.send(AbletonCommand::AdjustPan { delta: pending.pan })?;
+                pending.pan = 0.0;
+            }
+            for index in 0..pending.sends.len() {
+                let delta = pending.sends[index];
+                if delta.abs() > 1.0e-12 {
+                    bridge.send(AbletonCommand::AdjustSend { index, delta })?;
+                    pending.sends[index] = 0.0;
+                }
+            }
+        }
+    }
+
+    let keys: Vec<usize> = pending.track_volumes.keys().copied().collect();
+    for track in keys {
+        let delta = pending.track_volumes.remove(&track).unwrap_or(0.0);
+        if delta.abs() > 1.0e-12 {
+            bridge.send(AbletonCommand::AdjustTrackVolume { track, delta })?;
+        }
+    }
+
+    if pending.device == Some(view.device) {
+        if let Some(device) = state.devices.get(view.device) {
+            let indices = filtered_parameter_indices(device, live);
+            for encoder in 0..pending.parameters.len() {
+                let delta = pending.parameters[encoder];
+                if delta.abs() > 1.0e-12 {
+                    if let Some(original_index) = indices.get(encoder).copied() {
+                        bridge.send(AbletonCommand::AdjustDeviceParameter {
+                            device: view.device,
+                            parameter: original_index,
+                            delta,
+                        })?;
+                    }
+                    pending.parameters[encoder] = 0.0;
+                }
+            }
+        }
+    } else if pending.device.is_some() {
+        pending.clear_parameters();
+    }
+
+    Ok(())
+}
+
+fn encoder_index(name: &str) -> Option<usize> {
+    name.strip_prefix('k')
+        .and_then(|value| value.parse::<usize>().ok())
+        .and_then(|value| value.checked_sub(1))
+        .filter(|index| *index < ENCODER_CELLS)
+}
+
+fn filtered_parameter_indices(device: &DeviceState, live: &LiveConfig) -> Vec<usize> {
+    device
+        .parameters
+        .iter()
+        .enumerate()
+        .filter(|(_, parameter)| !live.skip_parameter(&parameter.name))
+        .map(|(index, _)| index)
+        .collect()
+}
+
+fn normalized_parameter(parameter: &ParameterState) -> f32 {
+    let range = parameter.max - parameter.min;
+    if range.abs() <= f64::EPSILON {
+        0.0
+    } else {
+        ((parameter.value - parameter.min) / range).clamp(0.0, 1.0) as f32
+    }
+}
+
+fn set_led_slot(buttons: &mut [u8; mk3_protocol::BUTTON_LED_SLOTS], addr: usize, value: u8) {
+    if (1..=buttons.len()).contains(&addr) {
+        buttons[addr - 1] = value;
+    }
+}
+
+fn update_leds(
+    hid: &Mk3Hid,
+    config: &ControllerConfig,
+    state: &AbletonState,
+    have_state: bool,
+    view: &ViewState,
+) -> Result<()> {
+    let green = config.nearest_palette_index(ColorRgb::new(
+        palette::GOOD.0,
+        palette::GOOD.1,
+        palette::GOOD.2,
+    ));
+    let red = config.nearest_palette_index(ColorRgb::new(
+        palette::BAD.0,
+        palette::BAD.1,
+        palette::BAD.2,
+    ));
+    let amber = config.nearest_palette_index(ColorRgb::new(
+        palette::ACCENT.0,
+        palette::ACCENT.1,
+        palette::ACCENT.2,
+    ));
+    let mut buttons = blank_button_leds();
+
+    // Navigation buttons: dim when available, bright for the active page.
+    // Slot 4 is the physical Mixer LED; slot 2 is Plugin, slot 1 is Channel.
+    let page_mixer = if view.page == LivePageKind::Mixer {
+        63
+    } else {
+        PAGE_LED_DIM
+    };
+    let page_device = if view.page == LivePageKind::Device {
+        63
+    } else {
+        PAGE_LED_DIM
+    };
+    let page_channel = if view.page == LivePageKind::Channel {
+        63
+    } else {
+        PAGE_LED_DIM
+    };
+    set_led_slot(&mut buttons, 4, if have_state { page_mixer } else { 0 });
+    set_led_slot(&mut buttons, 2, if have_state { page_device } else { 0 });
+    set_led_slot(&mut buttons, 1, if have_state { page_channel } else { 0 });
+
+    let device_count = state.devices.len();
+    set_led_slot(
+        &mut buttons,
+        13,
+        if have_state && device_count > 1 {
+            NAV_LED_DIM
+        } else {
+            0
+        },
+    );
+    set_led_slot(
+        &mut buttons,
+        14,
+        if have_state && device_count > 1 {
+            NAV_LED_DIM
+        } else {
+            0
+        },
+    );
+    set_led_slot(
+        &mut buttons,
+        20,
+        if have_state && device_count > 0 {
+            NAV_LED_DIM
+        } else {
+            0
+        },
+    );
+
+    set_named_button_led(
+        &mut buttons,
+        config,
+        "play",
+        if have_state && state.playing { 63 } else { 0 },
+    )?;
+    set_named_button_led(
+        &mut buttons,
+        config,
+        "stop",
+        if have_state && !state.playing { 63 } else { 0 },
+    )?;
+    set_named_button_led(
+        &mut buttons,
+        config,
+        "recCountIn",
+        if have_state && state.recording { 63 } else { 0 },
+    )?;
+    set_named_button_led(
+        &mut buttons,
+        config,
+        "muteChoke",
+        if have_state
+            && state
+                .selected_track()
+                .map(|track| track.mute)
+                .unwrap_or(false)
+        {
+            63
+        } else {
+            0
+        },
+    )?;
+    set_named_button_led(
+        &mut buttons,
+        config,
+        "solo",
+        if have_state
+            && state
+                .selected_track()
+                .map(|track| track.solo)
+                .unwrap_or(false)
+        {
+            63
+        } else {
+            0
+        },
+    )?;
+    for index in 1..=8 {
+        let selected = have_state && state.selected_track == index - 1;
+        set_named_button_led(
+            &mut buttons,
+            config,
+            &format!("g{index}"),
+            if selected { green } else { 0 },
+        )?;
+    }
+    hid.set_button_leds(&buttons)?;
+
+    let mut pads = [0u8; mk3_protocol::PAD_COUNT];
+    if have_state && let Some(track) = state.selected_track() {
+        for (slot, clip) in track.clips.iter().take(pads.len()).enumerate() {
+            pads[slot] = if clip.is_playing {
+                green
+            } else if clip.is_recording {
+                red
+            } else if clip.has_clip {
+                amber
+            } else {
+                0
+            };
+        }
+    }
+    hid.set_pad_leds(&[0u8; mk3_protocol::TOUCHSTRIP_LED_COUNT], &pads)?;
+    Ok(())
+}
+
+fn send_updates(display: &Mk3Display, id: DisplayId, canvas: &mut Canvas) -> Result<()> {
+    for rect in canvas.updates() {
+        let pixels = canvas.rect_pixels(rect);
+        display.send_frame(DisplayFormat::Legacy16, id, rect, &pixels)?;
+    }
+    Ok(())
+}
+
+fn draw_state(
+    left: &mut Canvas,
+    right: &mut Canvas,
+    state: &AbletonState,
+    view: &ViewState,
+    have_state: bool,
+    live: &LiveConfig,
+) {
+    left.clear(BG);
+    right.clear(BG);
+    left.fill_rect(0, 0, DISPLAY_WIDTH as i32, 44, PANEL);
+    right.fill_rect(0, 0, DISPLAY_WIDTH as i32, 44, PANEL);
+    left.draw_text("OPENMACHINA LIVE", 16, 10, 3, WHITE);
+
+    let title = match view.page {
+        LivePageKind::Channel => live.page_name(LivePageKind::Channel).to_string(),
+        LivePageKind::Device => format!(
+            "{} {}/{}",
+            live.page_name(LivePageKind::Device),
+            view.device + 1,
+            state.devices.len().max(1)
+        ),
+        LivePageKind::Mixer => {
+            let end = (view.bank_start + live.mixer_bank_size)
+                .min(state.tracks.len())
+                .max(view.bank_start + 1);
+            format!(
+                "{} {}-{}",
+                live.page_name(LivePageKind::Mixer),
+                view.bank_start + 1,
+                end
+            )
+        }
+    };
+    right.draw_text(&truncate(&title, 22), 16, 12, 2, WHITE);
+    let (position, count) = live.page_position(view.page);
+    right.draw_text(&format!("{position}/{count}"), 430, 14, 1, GRAY);
+
+    if !have_state {
+        left.draw_text("WAITING FOR ABLETON", 40, 120, 2, YELLOW);
+        right.draw_text("Select OpenMachina Remote Script", 28, 120, 2, GRAY);
+        return;
+    }
+
+    let cells = build_cells(state, view, live);
+    let (left_cells, right_cells) = cells.split_at(4);
+    draw_encoder_strip(left, left_cells, 4, 198);
+    draw_encoder_strip(right, right_cells, 4, 198);
+
+    match view.page {
+        LivePageKind::Channel => draw_channel_main(left, right, state),
+        LivePageKind::Device => draw_device_main(left, right, state, view.device),
+        LivePageKind::Mixer => draw_mixer_main(left, right, state, view, live),
+    }
+}
+
+#[derive(Clone)]
+struct EncoderCell {
+    label: String,
+    value: String,
+    fraction: f32,
+    active: bool,
+    focused: bool,
+    color: u16,
+}
+
+impl EncoderCell {
+    fn inactive() -> Self {
+        Self {
+            label: "-".to_string(),
+            value: "--".to_string(),
+            fraction: 0.0,
+            active: false,
+            focused: false,
+            color: GRAY,
+        }
+    }
+}
+
+fn build_cells(
+    state: &AbletonState,
+    view: &ViewState,
+    live: &LiveConfig,
+) -> [EncoderCell; ENCODER_CELLS] {
+    let mut cells: [EncoderCell; ENCODER_CELLS] = std::array::from_fn(|_| EncoderCell::inactive());
+    match view.page {
+        LivePageKind::Channel => {
+            let Some(track) = state.selected_track() else {
+                return cells;
+            };
+            for (encoder, cell) in cells.iter_mut().enumerate() {
+                let Some(slot) = live.channel_slot(encoder) else {
+                    continue;
+                };
+                cell.label = truncate(&slot.label, 13);
+                match slot.action {
+                    ChannelAction::Volume => {
+                        *cell = EncoderCell {
+                            label: truncate(&slot.label, 13),
+                            value: format!("{:.2}", track.volume),
+                            fraction: track.volume as f32,
+                            active: true,
+                            focused: false,
+                            color: GREEN,
+                        };
+                    }
+                    ChannelAction::Pan => {
+                        *cell = EncoderCell {
+                            label: truncate(&slot.label, 13),
+                            value: format!("{:+.2}", track.pan),
+                            fraction: ((track.pan + 1.0) / 2.0) as f32,
+                            active: true,
+                            focused: false,
+                            color: CYAN,
+                        };
+                    }
+                    ChannelAction::Send { index } => {
+                        if let Some(value) = track.sends.get(index) {
+                            *cell = EncoderCell {
+                                label: truncate(&slot.label, 13),
+                                value: format!("{value:.2}"),
+                                fraction: *value as f32,
+                                active: true,
+                                focused: false,
+                                color: CYAN,
+                            };
+                        }
+                    }
+                    ChannelAction::Disabled => {}
+                }
+            }
+        }
+        LivePageKind::Device => {
+            if let Some(device) = state.devices.get(view.device) {
+                let indices = filtered_parameter_indices(device, live);
+                for (encoder, cell) in cells.iter_mut().enumerate() {
+                    if let Some(original_index) = indices.get(encoder).copied() {
+                        let parameter = &device.parameters[original_index];
+                        *cell = EncoderCell {
+                            label: truncate(&parameter.name, 12),
+                            value: format!("{:.0}%", normalized_parameter(parameter) * 100.0),
+                            fraction: normalized_parameter(parameter),
+                            active: true,
+                            focused: false,
+                            color: CYAN,
+                        };
+                    }
+                }
+            }
+        }
+        LivePageKind::Mixer => {
+            for (index, cell) in cells.iter_mut().enumerate() {
+                if index >= live.mixer_bank_size {
+                    break;
+                }
+                let track_index = view.bank_start + index;
+                if let Some(track) = state.tracks.get(track_index) {
+                    *cell = EncoderCell {
+                        label: truncate(&track.name, 12),
+                        value: format!("{:.2}", track.volume),
+                        fraction: track.volume as f32,
+                        active: true,
+                        focused: track_index == view.focus,
+                        color: if track_index == view.focus {
+                            YELLOW
+                        } else {
+                            GREEN
+                        },
+                    };
+                }
+            }
+        }
+    }
+    cells
+}
+
+fn draw_encoder_strip(canvas: &mut Canvas, cells: &[EncoderCell], start_x: i32, y: i32) {
+    for (index, cell) in cells.iter().enumerate() {
+        let x = start_x + index as i32 * 118;
+        canvas.fill_rect(x, y, 112, 68, PANEL);
+        canvas.fill_rect(x, y, 112, 1, BORDER);
+        canvas.fill_rect(x, y + 67, 112, 1, BORDER);
+        if cell.focused {
+            canvas.fill_rect(x, y, 112, 2, YELLOW);
+            canvas.fill_rect(x, y + 66, 112, 2, YELLOW);
+        }
+        canvas.draw_text(
+            &truncate(&cell.label, 13),
+            x + 4,
+            y + 4,
+            1,
+            if cell.active { GRAY } else { DIM },
+        );
+        canvas.draw_text(
+            &cell.value,
+            x + 4,
+            y + 18,
+            2,
+            if cell.active { WHITE } else { DIM },
+        );
+        canvas.fill_rect(x + 4, y + 48, 104, 10, DIM);
+        if cell.active {
+            let width = (104.0 * cell.fraction.clamp(0.0, 1.0)) as i32;
+            canvas.fill_rect(x + 4, y + 48, width, 10, cell.color);
+        }
+    }
+}
+
+fn draw_channel_main(left: &mut Canvas, right: &mut Canvas, state: &AbletonState) {
+    let Some(track) = state.selected_track() else {
+        left.draw_text("NO TRACK", 24, 80, 2, GRAY);
+        return;
+    };
+    left.draw_text(&truncate(&track.name, 26), 18, 54, 2, WHITE);
+    left.draw_text(
+        if state.playing { "PLAY" } else { "STOP" },
+        360,
+        54,
+        2,
+        if state.playing { GREEN } else { GRAY },
+    );
+    if state.recording {
+        left.draw_text("REC", 430, 54, 2, RED);
+    }
+    left.draw_text("VOLUME", 18, 86, 2, GRAY);
+    draw_horizontal_bar(left, 110, 86, 350, 18, track.volume as f32, GREEN);
+    left.draw_text("PAN", 18, 118, 2, GRAY);
+    draw_bipolar_bar(left, 110, 118, 350, 18, track.pan as f32);
+    left.draw_text(
+        &format!(
+            "CLIPS {}/{}   DEVICE {}",
+            track.clips.iter().filter(|clip| clip.has_clip).count(),
+            track.clips.len(),
+            if state.devices.is_empty() { "-" } else { "ON" }
+        ),
+        18,
+        156,
+        2,
+        GRAY,
+    );
+
+    right.draw_text("TRACKS", 18, 54, 2, GRAY);
+    for (index, item) in state.tracks.iter().take(7).enumerate() {
+        let y = 78 + index as i32 * 18;
+        let selected = index as i32 == state.selected_track;
+        right.draw_text(
+            &format!("{:>2} {}", index + 1, truncate(&item.name, 20)),
+            16,
+            y,
+            1,
+            if selected { WHITE } else { GRAY },
+        );
+        if selected {
+            right.fill_rect(12, y, 2, 9, GREEN);
+        }
+    }
+}
+
+fn draw_device_main(
+    left: &mut Canvas,
+    right: &mut Canvas,
+    state: &AbletonState,
+    selected_device: usize,
+) {
+    let Some(track) = state.selected_track() else {
+        left.draw_text("NO TRACK", 24, 80, 2, GRAY);
+        return;
+    };
+    left.draw_text(&truncate(&track.name, 34), 18, 54, 2, WHITE);
+    if let Some(device) = state.devices.get(selected_device) {
+        left.draw_text(&truncate(&device.name, 30), 18, 84, 2, CYAN);
+        let enabled = device
+            .parameters
+            .iter()
+            .find(|parameter| parameter.name == "Device On")
+            .map(|parameter| parameter.value >= 0.5)
+            .unwrap_or(true);
+        left.draw_text(
+            if enabled { "DEVICE ON" } else { "DEVICE OFF" },
+            18,
+            114,
+            2,
+            if enabled { GREEN } else { RED },
+        );
+        left.draw_text("d1/d2 select device   d8 on/off", 18, 148, 1, GRAY);
+    } else {
+        left.draw_text("NO DEVICE", 18, 84, 2, GRAY);
+    }
+
+    right.draw_text("DEVICE CHAIN", 18, 54, 2, GRAY);
+    for (index, device) in state.devices.iter().take(6).enumerate() {
+        let y = 78 + index as i32 * 18;
+        let selected = index == selected_device;
+        right.draw_text(
+            &format!("{:>2} {}", index + 1, truncate(&device.name, 22)),
+            16,
+            y,
+            1,
+            if selected { WHITE } else { GRAY },
+        );
+        if selected {
+            right.fill_rect(12, y, 2, 9, CYAN);
+        }
+    }
+}
+
+fn draw_mixer_main(
+    left: &mut Canvas,
+    right: &mut Canvas,
+    state: &AbletonState,
+    view: &ViewState,
+    live: &LiveConfig,
+) {
+    draw_track_volume_column(left, state, view, 0, live.mixer_bank_size);
+    draw_track_volume_column(right, state, view, 4, live.mixer_bank_size);
+    left.draw_text(
+        &format!(
+            "wheel +/-{}   arrows +/-{}",
+            live.wheel_step, live.arrow_step
+        ),
+        14,
+        184,
+        1,
+        GRAY,
+    );
+}
+
+fn draw_track_volume_column(
+    canvas: &mut Canvas,
+    state: &AbletonState,
+    view: &ViewState,
+    start: usize,
+    bank_size: usize,
+) {
+    for row in 0..4 {
+        let slot = start + row;
+        if slot >= bank_size {
+            continue;
+        }
+        let track_index = view.bank_start + slot;
+        let y = 56 + row as i32 * 34;
+        if let Some(track) = state.tracks.get(track_index) {
+            let focused = track_index == view.focus;
+            canvas.draw_text(
+                &format!("{:>2} {}", track_index + 1, truncate(&track.name, 20)),
+                14,
+                y,
+                1,
+                if focused { WHITE } else { GRAY },
+            );
+            canvas.fill_rect(14, y + 12, 330, 12, DIM);
+            canvas.fill_rect(
+                14,
+                y + 12,
+                (330.0 * track.volume as f32) as i32,
+                12,
+                if focused { YELLOW } else { GREEN },
+            );
+        }
+    }
+}
+
+fn draw_horizontal_bar(
+    canvas: &mut Canvas,
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+    value: f32,
+    color: u16,
+) {
+    canvas.fill_rect(x, y, width, height, PANEL);
+    canvas.fill_rect(
+        x,
+        y,
+        (width as f32 * value.clamp(0.0, 1.0)) as i32,
+        height,
+        color,
+    );
+    canvas.fill_rect(x - 1, y - 1, width + 2, 1, BORDER);
+    canvas.fill_rect(x - 1, y + height, width + 2, 1, BORDER);
+}
+
+fn draw_bipolar_bar(canvas: &mut Canvas, x: i32, y: i32, width: i32, height: i32, value: f32) {
+    canvas.fill_rect(x, y, width, height, PANEL);
+    let center = x + width / 2;
+    let half = width / 2;
+    let value = value.clamp(-1.0, 1.0);
+    if value >= 0.0 {
+        canvas.fill_rect(center, y, (half as f32 * value) as i32, height, CYAN);
+    } else {
+        let span = (half as f32 * -value) as i32;
+        canvas.fill_rect(center - span, y, span, height, CYAN);
+    }
+    canvas.fill_rect(center, y - 2, 2, height + 4, WHITE);
+}
+
+fn truncate(value: &str, max: usize) -> String {
+    if value.chars().count() <= max {
+        value.to_string()
+    } else {
+        value.chars().take(max).collect()
+    }
+}

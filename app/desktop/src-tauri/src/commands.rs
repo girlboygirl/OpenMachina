@@ -1,10 +1,12 @@
 use anyhow::Result;
+use mk3_ableton::AbletonCommand;
 use mk3_config::Profile;
+use mk3_live::{LiveConfig, LiveSnapshot};
 use serde::Serialize;
-use tauri::State;
+use tauri::{AppHandle, State};
 
-use crate::ableton_service::{AbletonCommand, AbletonSnapshot};
-use crate::config::{self, AppSettings, LiveConfig};
+use crate::ableton_service::AbletonSnapshot;
+use crate::config::{self, AppSettings};
 use crate::hardware::{self, HardwareInfo};
 use crate::state::AppState;
 
@@ -17,6 +19,7 @@ pub struct Bootstrap {
     pub profile: Profile,
     pub hardware: HardwareInfo,
     pub ableton: AbletonSnapshot,
+    pub live_status: LiveSnapshot,
     pub midi_ports: Vec<String>,
 }
 
@@ -46,6 +49,11 @@ pub fn bootstrap(state: State<'_, AppState>) -> Result<Bootstrap, String> {
         .lock()
         .map_err(|_| "Ableton lock poisoned".to_string())?
         .clone();
+    let live_status = state
+        .live_status
+        .lock()
+        .map_err(|_| "live status lock poisoned".to_string())?
+        .clone();
     let midi_ports = hardware::midi_ports().unwrap_or_default();
     Ok(Bootstrap {
         version: env!("CARGO_PKG_VERSION").to_string(),
@@ -55,12 +63,17 @@ pub fn bootstrap(state: State<'_, AppState>) -> Result<Bootstrap, String> {
         profile,
         hardware: hardware::inspect(),
         ableton,
+        live_status,
         midi_ports,
     })
 }
 
 #[tauri::command]
-pub fn save_settings(settings: AppSettings, state: State<'_, AppState>) -> Result<(), String> {
+pub fn save_settings(
+    settings: AppSettings,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
     if settings.display_fps == 0 || settings.display_fps > 120 {
         return Err("display FPS must be between 1 and 120".to_string());
     }
@@ -73,11 +86,15 @@ pub fn save_settings(settings: AppSettings, state: State<'_, AppState>) -> Resul
         .settings
         .lock()
         .map_err(|_| "settings lock poisoned".to_string())? = settings;
-    Ok(())
+    state.restart_live(&app).map_err(text)
 }
 
 #[tauri::command]
-pub fn save_live_config(live: LiveConfig, state: State<'_, AppState>) -> Result<(), String> {
+pub fn save_live_config(
+    live: LiveConfig,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
     live.validate().map_err(text)?;
     let paths = state.paths.clone();
     config::save_json(&paths.live, &live).map_err(text)?;
@@ -85,7 +102,32 @@ pub fn save_live_config(live: LiveConfig, state: State<'_, AppState>) -> Result<
         .live
         .lock()
         .map_err(|_| "live lock poisoned".to_string())? = live;
-    Ok(())
+    state.restart_live(&app).map_err(text)
+}
+
+fn current_live_status(state: &AppState) -> Result<LiveSnapshot, String> {
+    Ok(state
+        .live_status
+        .lock()
+        .map_err(|_| "live status lock poisoned".to_string())?
+        .clone())
+}
+
+#[tauri::command]
+pub fn get_live_status(state: State<'_, AppState>) -> Result<LiveSnapshot, String> {
+    current_live_status(&state)
+}
+
+#[tauri::command]
+pub fn start_live(app: AppHandle, state: State<'_, AppState>) -> Result<LiveSnapshot, String> {
+    state.restart_live(&app).map_err(text)?;
+    current_live_status(&state)
+}
+
+#[tauri::command]
+pub fn stop_live(app: AppHandle, state: State<'_, AppState>) -> Result<LiveSnapshot, String> {
+    state.stop_live(&app).map_err(text)?;
+    current_live_status(&state)
 }
 
 #[tauri::command]

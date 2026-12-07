@@ -123,6 +123,24 @@ export interface AbletonSnapshot {
   feedback_port: number;
   error: string | null;
   state: AbletonState | null;
+  state_seq: number;
+}
+
+export interface LiveSnapshot {
+  running: boolean;
+  hardware_connected: boolean;
+  ableton_connected: boolean;
+  page: LivePageKind;
+  page_name: string;
+  page_position: number;
+  page_count: number;
+  track_index: number | null;
+  track_name: string | null;
+  bank_start: number;
+  focus: number;
+  device_index: number;
+  device_name: string | null;
+  error: string | null;
 }
 
 export interface Bootstrap {
@@ -133,6 +151,7 @@ export interface Bootstrap {
   profile: Profile;
   hardware: HardwareInfo;
   ableton: AbletonSnapshot;
+  live_status: LiveSnapshot;
   midi_ports: string[];
 }
 

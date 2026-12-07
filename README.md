@@ -40,6 +40,10 @@ validation still requires the hardware session.
 - `app/desktop` is a Tauri 2 + React shell with Dashboard, Hardware, Ableton,
   Live Pages, MIDI Profiles, Display, Audio and Settings views. It persists
   settings, profiles and the editable live layout under `%APPDATA%\OpenMachina`.
+- The Tauri host now runs the live surface in-process. `crates/mk3-live` owns the
+  HID/display/Ableton loop and is shared with `mk3-lab live`; a file lock prevents
+  both processes from driving the MK3 at once. Saved live layouts are applied on
+  startup and restart the surface when saved.
 - The shell and the MK3 UI share one palette defined in
   [`design/palette.json`](design/palette.json). `npm run palette` generates the
   CSS custom properties and the `mk3-palette` Rust crate; see
@@ -71,7 +75,12 @@ cargo run -p mk3-lab -- midi --list-ports
 cargo run -p mk3-lab -- midi --dry-run --verbose
 cargo run -p mk3-lab -- ableton --status --seconds 5
 cargo run -p mk3-lab -- live
+cargo run -p mk3-lab -- live --live-config .\live.json
 ```
+
+`mk3-lab live` reads `%APPDATA%\OpenMachina\live.json` when no
+`--live-config` path is supplied. Do not run it while the desktop shell is
+running; both processes share the live-surface lock.
 
 For the desktop shell:
 
@@ -109,6 +118,7 @@ crates/mk3-config/     JSON control profiles and validation
 crates/mk3-midi/       MIDI mapping engine and edge tracker
 crates/mk3-ableton/    OSC/UDP client and Ableton state types
 crates/mk3-palette/    Shared shell/device palette (generated)
+crates/mk3-live/       Reusable MK3 live-surface engine
 app/desktop/           Tauri 2 + React desktop shell
 app/ableton-remote/    Ableton Remote Script
 design/                Canonical palette source

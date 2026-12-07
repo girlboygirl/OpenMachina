@@ -322,12 +322,11 @@ export function LivePages({
         </Card>
       </div>
 
-      <Card title="Live engine note" subtitle="Current implementation status">
+      <Card title="Live engine" subtitle="Saved layout is applied to the surface">
         <div className="notice">
-          This layout is saved and persisted. The CLI live engine still has its page mapping
-          compiled in; the Tauri host will consume this configuration in the next integration
-          step. The editor is ready so page labels, ordering, channel slots and navigation can be
-          prepared ahead of that change.
+          Saving this layout restarts the live surface so page order, page names, channel slots,
+          skipped device parameters and mixer navigation take effect. Page buttons select the
+          first enabled page of each type.
         </div>
       </Card>
     </div>
