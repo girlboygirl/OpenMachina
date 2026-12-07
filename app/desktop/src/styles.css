@@ -900,6 +900,34 @@ input[type="range"] {
   font-size: 12px;
 }
 
+.spectrum-preview {
+  display: grid;
+  gap: 8px;
+}
+
+.spectrum-row {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  gap: 8px;
+  align-items: end;
+}
+
+.spectrum-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 88px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.spectrum-bars > span {
+  flex: 1;
+  min-width: 0;
+  min-height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: var(--accent-alt);
+}
+
 .inline-number {
   width: 84px;
 }

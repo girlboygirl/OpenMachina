@@ -319,12 +319,7 @@ impl AudioTap {
             match self.socket.recv_from(&mut self.buffer) {
                 Ok((length, _)) => {
                     if let Some(message) = osc::parse(&self.buffer[..length]) {
-                        let accepted = self.levels.apply(&message) | self.loudness.apply(&message);
-                        if accepted {
-                            self.last_packet = Some(Instant::now());
-                            self.packets += 1;
-                            received = true;
-                        }
+                        received |= self.apply_osc(&message);
                     }
                 }
                 Err(cause) if cause.kind() == std::io::ErrorKind::WouldBlock => break,
@@ -347,6 +342,17 @@ impl AudioTap {
             received,
             error,
         }
+    }
+
+    fn apply_osc(&mut self, message: &osc::OscMessage) -> bool {
+        let accepted = self.levels.apply(message)
+            | self.loudness.apply(message)
+            | self.spectrum.apply(message);
+        if accepted {
+            self.last_packet = Some(Instant::now());
+            self.packets += 1;
+        }
+        accepted
     }
 }
 
@@ -427,6 +433,50 @@ mod tests {
             address: "/mk3/audio/specR12".to_string(),
             floats: vec![0.5],
         }));
+    }
+
+    #[test]
+    fn tap_applies_spectrum_messages() {
+        let mut tap = AudioTap::bind(0).expect("bind test audio tap");
+        assert!(tap.apply_osc(&osc::OscMessage {
+            address: "/mk3/audio/specL3".to_string(),
+            floats: vec![0.4],
+        }));
+        assert!((tap.spectrum.left[3] - 0.4).abs() < 0.001);
+        assert_eq!(tap.packets, 1);
+        assert!(!tap.apply_osc(&osc::OscMessage {
+            address: "/mk3/audio/specR12".to_string(),
+            floats: vec![0.5],
+        }));
+        assert_eq!(tap.packets, 1);
+    }
+
+    #[test]
+    fn tap_polls_spectrum_packets() {
+        let mut tap = AudioTap::bind(0).expect("bind test audio tap");
+        let port = tap.socket.local_addr().expect("tap address").port();
+        let sender = UdpSocket::bind(("127.0.0.1", 0)).expect("bind test sender");
+
+        let mut packet = Vec::new();
+        packet.extend_from_slice(b"/mk3/audio/specL4\0");
+        while packet.len() % 4 != 0 {
+            packet.push(0);
+        }
+        packet.extend_from_slice(b",f\0\0");
+        packet.extend_from_slice(&0.25f32.to_be_bytes());
+        sender
+            .send_to(&packet, ("127.0.0.1", port))
+            .expect("send spectrum packet");
+
+        let mut spectrum = 0.0;
+        for _ in 0..50 {
+            spectrum = tap.poll().spectrum.left[4];
+            if spectrum > 0.0 {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        assert!((spectrum - 0.25).abs() < 0.001);
     }
 
     #[test]

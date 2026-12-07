@@ -39,6 +39,10 @@ export function Audio({
   const systemLevels = system.listening
     ? { peak_l: system.peak_l, peak_r: system.peak_r }
     : { peak_l: 0, peak_r: 0 };
+  const spectrumChannels: Array<[string, number[]]> = [
+    ["L", tapActive ? tap.spectrum_l : []],
+    ["R", tapActive ? tap.spectrum_r : []],
+  ];
 
   return (
     <div className="page-grid">
@@ -222,6 +226,34 @@ export function Audio({
           </div>
         </Card>
       </div>
+
+      <Card title="Master spectrum" subtitle="12 log-spaced bands per channel, 60 Hz-10 kHz">
+        <div className="spectrum-preview">
+          {spectrumChannels.map(([label, bands]) => (
+            <div className="spectrum-row" key={label}>
+              <span className="list-sub">{label}</span>
+              <div className="spectrum-bars">
+                {bands.map((value, index) => {
+                  const level = Math.max(
+                    2,
+                    Math.min(100, ((20 * Math.log10(Math.max(value, 1.0e-6)) + 60) / 60) * 100),
+                  );
+                  return (
+                    <span
+                      key={index}
+                      style={{ height: `${level}%` }}
+                      title={`${label} band ${index + 1}: ${dbLabel(value)}`}
+                    />
+                  );
+                })}
+                {bands.length === 0 && (
+                  <div className="field-hint">Waiting for the master tap.</div>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      </Card>
 
       <Card title="Capture paths" subtitle="Why the tap is required for Ableton">
         <dl className="kv">

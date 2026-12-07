@@ -450,19 +450,19 @@ fn handle_input(
             } else if name == "recCountIn" {
                 bridge.send(AbletonCommand::Record { enabled: None })?;
             } else if name == "muteChoke" {
-                let muted = !state
-                    .selected_track()
-                    .map(|track| track.mute)
-                    .unwrap_or(false);
+                let Some(track) = state.selected_track() else {
+                    return Ok(());
+                };
+                let muted = !track.mute;
                 bridge.send(AbletonCommand::SetMute { value: muted })?;
                 if let Some(track) = state.tracks.get_mut(state.selected_track.max(0) as usize) {
                     track.mute = muted;
                 }
             } else if name == "solo" {
-                let solo = !state
-                    .selected_track()
-                    .map(|track| track.solo)
-                    .unwrap_or(false);
+                let Some(track) = state.selected_track() else {
+                    return Ok(());
+                };
+                let solo = !track.solo;
                 bridge.send(AbletonCommand::SetSolo { value: solo })?;
                 if let Some(track) = state.tracks.get_mut(state.selected_track.max(0) as usize) {
                     track.solo = solo;
@@ -533,10 +533,12 @@ fn handle_input(
             }
         }
         InputEvent::Pad { pad, pressed, .. } if pressed => {
-            bridge.send(AbletonCommand::LaunchClip {
-                track: state.selected_track.max(0) as usize,
-                slot: pad as usize,
-            })?;
+            if let Ok(track) = usize::try_from(state.selected_track) {
+                bridge.send(AbletonCommand::LaunchClip {
+                    track,
+                    slot: pad as usize,
+                })?;
+            }
         }
         InputEvent::Encoder {
             name,
@@ -582,15 +584,15 @@ fn handle_encoder(
     let Some(encoder) = encoder_index(name) else {
         return Ok(());
     };
-    let Some(track_index) = usize::try_from(state.selected_track).ok() else {
-        return Ok(());
-    };
-    if state.tracks.get(track_index).is_none() {
-        return Ok(());
-    }
 
     match view.page {
         LivePageKind::Channel => {
+            let Some(track_index) = usize::try_from(state.selected_track).ok() else {
+                return Ok(());
+            };
+            if state.tracks.get(track_index).is_none() {
+                return Ok(());
+            }
             let Some(slot) = live.channel_slot(encoder) else {
                 return Ok(());
             };
@@ -626,6 +628,12 @@ fn handle_encoder(
             }
         }
         LivePageKind::Device => {
+            let Some(track_index) = usize::try_from(state.selected_track).ok() else {
+                return Ok(());
+            };
+            if state.tracks.get(track_index).is_none() {
+                return Ok(());
+            }
             let Some(device) = state.devices.get_mut(view.device) else {
                 return Ok(());
             };
@@ -1549,6 +1557,81 @@ mod tests {
             Some(AbletonCommand::AdjustTrackVolume { track: 0, delta })
                 if (*delta - 0.01).abs() < 1.0e-9
         ));
+    }
+
+    #[test]
+    fn mixer_encoder_works_with_master_selected() {
+        let bridge = TestBridge {
+            commands: Mutex::new(Vec::new()),
+        };
+        let live = LiveConfig::default();
+        let mut state = AbletonState {
+            selected_track: -1,
+            tracks: vec![mk3_ableton::TrackState {
+                volume: 0.5,
+                ..mk3_ableton::TrackState::default()
+            }],
+            ..AbletonState::default()
+        };
+        let mut pending = PendingMixer::default();
+        let mut view = ViewState {
+            page: LivePageKind::Mixer,
+            mixer_screen: MixerScreen::Tracks,
+            device: 0,
+            bank_start: 0,
+            focus: 0,
+        };
+
+        handle_encoder(
+            &bridge,
+            &live,
+            &mut state,
+            &mut pending,
+            &mut view,
+            "k1",
+            10,
+        )
+        .unwrap();
+        assert!((state.tracks[0].volume - 0.51).abs() < 1.0e-9);
+        flush_mixer(&bridge, &mut pending, &state, &live, &view).unwrap();
+
+        let commands = bridge.commands.lock().unwrap();
+        assert!(matches!(
+            commands.first(),
+            Some(AbletonCommand::AdjustTrackVolume { track: 0, delta })
+                if (*delta - 0.01).abs() < 1.0e-9
+        ));
+    }
+
+    #[test]
+    fn master_selection_does_not_toggle_first_track() {
+        let bridge = TestBridge {
+            commands: Mutex::new(Vec::new()),
+        };
+        let live = LiveConfig::default();
+        let mut state = AbletonState {
+            selected_track: -1,
+            tracks: vec![mk3_ableton::TrackState::default()],
+            ..AbletonState::default()
+        };
+        let mut pending = PendingMixer::default();
+        let mut view = ViewState::new(&live);
+
+        handle_input(
+            &bridge,
+            &live,
+            &mut state,
+            &mut pending,
+            &mut view,
+            InputEvent::Button {
+                name: "muteChoke".to_string(),
+                pressed: true,
+            },
+        )
+        .unwrap();
+
+        assert!(bridge.commands.lock().unwrap().is_empty());
+        assert!(!state.tracks[0].mute);
     }
 
     #[test]
