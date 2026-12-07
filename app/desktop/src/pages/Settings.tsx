@@ -125,7 +125,7 @@ export function Settings({
             checked={draft.start_minimized}
             onChange={(value) => update({ ...draft, start_minimized: value })}
             label="Start minimized"
-            hint="Tray integration will honor this setting."
+            hint="Minimizes the main window when the shell launches."
           />
           <Toggle
             checked={draft.demo_mode}

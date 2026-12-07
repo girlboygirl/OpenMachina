@@ -33,6 +33,11 @@
       "icons/32x32.png",
       "icons/128x128.png",
       "icons/icon.ico"
-    ]
+    ],
+    "publisher": "OpenMachina",
+    "copyright": "Copyright (c) 2026 OpenMachina contributors",
+    "category": "Music",
+    "shortDescription": "NI-independent Maschine MK3 control surface",
+    "longDescription": "A Windows desktop control surface for the Native Instruments Maschine MK3, with native ASIO integration, live Ableton control, MIDI mapping, display rendering and audio metering."
   }
 }

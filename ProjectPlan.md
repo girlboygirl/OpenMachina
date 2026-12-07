@@ -390,6 +390,10 @@ Status as of 2026-12-07.
   acceptance still need the hands-on pass.
 - The shell renders without console errors in browser demo mode, and all shell
   pages pass the Impeccable UI detector.
+- Windows MSI and NSIS installers build through `npm run tauri build`.
+  Start-minimised and single-instance launch behavior were verified against the
+  release binary; a second launch focuses and restores the existing window.
+  Installer artifacts are under `target/release/bundle/`.
 
 ### Corrected assumptions
 
@@ -411,8 +415,8 @@ Status as of 2026-12-07.
 1. Add the spectrum/LUFS DSP feed; the current master tap exposes peak/RMS only.
 2. Validate the in-process live surface and standalone MIDI bridge together on
    hardware, including mode switching, physical controls and hotplug recovery.
-3. Add installer/bundle packaging, start-minimized handling and final runtime
-   hardening.
+3. Finish runtime hardening and validate the packaged installer on a clean
+   Windows profile.
 4. Stretch: deeper system-audio metering access for RMS, LUFS, spectra and
    per-application levels beyond the Windows endpoint peak meter.
 
