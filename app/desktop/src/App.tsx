@@ -3,6 +3,7 @@ import type {
   AbletonCommand,
   AbletonSnapshot,
   AppSettings,
+  AudioSnapshot,
   Bootstrap,
   LiveConfig,
   LiveSnapshot,
@@ -24,6 +25,7 @@ import {
   startLive,
   stopLive,
   subscribeAbleton,
+  subscribeAudio,
   subscribeLive,
 } from "./api";
 import { Badge, Button } from "./components";
@@ -71,6 +73,7 @@ export default function App() {
   const [bootstrap, setBootstrap] = useState<Bootstrap | null>(null);
   const [ableton, setAbleton] = useState<AbletonSnapshot | null>(null);
   const [liveStatus, setLiveStatus] = useState<LiveSnapshot | null>(null);
+  const [audioStatus, setAudioStatus] = useState<AudioSnapshot | null>(null);
   const [page, setPageState] = useState<PageId>(() => pageFromHash());
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<Toast>(null);
@@ -98,6 +101,7 @@ export default function App() {
       setBootstrap(data);
       setAbleton(data.ableton);
       setLiveStatus(data.live_status);
+      setAudioStatus(data.audio_status);
     } catch (cause) {
       setError(String(cause));
     }
@@ -118,6 +122,14 @@ export default function App() {
   useEffect(() => {
     let unlisten: (() => void) | undefined;
     void subscribeLive((snapshot) => setLiveStatus(snapshot)).then((stop) => {
+      unlisten = stop;
+    });
+    return () => unlisten?.();
+  }, []);
+
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    void subscribeAudio((snapshot) => setAudioStatus(snapshot)).then((stop) => {
       unlisten = stop;
     });
     return () => unlisten?.();
@@ -317,6 +329,7 @@ export default function App() {
               bootstrap={bootstrap}
               ableton={ableton}
               liveStatus={liveStatus ?? bootstrap.live_status}
+              audioStatus={audioStatus ?? bootstrap.audio_status}
               onNavigate={setPage}
               onRefresh={() => void handleRefresh()}
               onStartLive={() => void handleStartLive()}
@@ -360,6 +373,7 @@ export default function App() {
           {page === "audio" && (
             <Audio
               settings={bootstrap.settings}
+              status={audioStatus ?? bootstrap.audio_status}
               onSave={(settings) => void handleSaveSettings(settings)}
             />
           )}

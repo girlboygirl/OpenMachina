@@ -1,12 +1,17 @@
 import { useEffect, useState } from "react";
-import type { AppSettings } from "../types";
-import { Badge, Button, Card, Field, SectionTitle, Stat } from "../components";
+import type { AppSettings, AudioSnapshot } from "../types";
+import { Badge, Button, Card, Field, Meter, SectionTitle, Stat } from "../components";
+
+const db = (value: number) => (value <= 1.0e-6 ? -120 : 20 * Math.log10(value));
+const dbLabel = (value: number) => `${db(value).toFixed(1)} dBFS`;
 
 export function Audio({
   settings,
+  status,
   onSave,
 }: {
   settings: AppSettings;
+  status: AudioSnapshot;
   onSave: (settings: AppSettings) => void;
 }) {
   const [draft, setDraft] = useState(settings);
@@ -17,6 +22,12 @@ export function Audio({
     setDirty(false);
   }, [settings]);
 
+  const signalLabel = !status.listening ? "Offline" : status.stale ? "Waiting" : "Live";
+  const signalTone = !status.listening ? "bad" : status.stale ? "warn" : "good";
+  const levels = status.stale
+    ? { peak_l: 0, peak_r: 0, rms_l: 0, rms_r: 0 }
+    : status;
+
   return (
     <div className="page-grid">
       <div className="grid-3">
@@ -26,7 +37,12 @@ export function Audio({
           tone="accent"
           detail="Max for Live on Ableton master"
         />
-        <Stat label="Tap UDP port" value={draft.audio_tap_port} tone="neutral" detail="OSC /mk3/audio/*" />
+        <Stat
+          label="Tap signal"
+          value={signalLabel}
+          tone={signalTone}
+          detail={status.error ?? `UDP ${status.port} / ${status.packets} packets`}
+        />
         <Stat
           label="Ableton driver"
           value="MK3 ASIO"
@@ -37,9 +53,10 @@ export function Audio({
 
       <Card
         title="Audio monitoring"
-        subtitle="Live audio levels and spectrum"
+        subtitle="Live peak and RMS levels from the master tap"
         actions={
           <>
+            <Badge tone={signalTone}>{signalLabel}</Badge>
             {dirty && <Badge tone="warn">unsaved</Badge>}
             <Button
               variant="primary"
@@ -71,10 +88,46 @@ export function Audio({
                 }}
               />
             </Field>
-            <div className="notice">
-              The audio monitoring UI is present but the live capture service is not wired into
-              the Tauri process yet. Use `mk3-lab monitor` for the current hardware-verified
-              dashboard. The master tap remains the primary capture path.
+
+            {status.error ? (
+              <div className="error-box">{status.error}</div>
+            ) : status.stale ? (
+              <div className="notice">
+                Listener ready on UDP {status.port}. Start audio in Live with the OpenMachina Tap
+                on the Master track.
+              </div>
+            ) : null}
+
+            <SectionTitle title="Peak" detail="dBFS" />
+            <div className="grid-2">
+              <Meter
+                label="L"
+                value={levels.peak_l}
+                valueLabel={dbLabel(levels.peak_l)}
+                tone="accent"
+              />
+              <Meter
+                label="R"
+                value={levels.peak_r}
+                valueLabel={dbLabel(levels.peak_r)}
+                tone="accent"
+              />
+            </div>
+
+            <SectionTitle title="RMS" detail="dBFS" />
+            <div className="grid-2">
+              <Meter
+                label="L"
+                value={levels.rms_l}
+                valueLabel={dbLabel(levels.rms_l)}
+                tone="good"
+              />
+              <Meter
+                label="R"
+                value={levels.rms_r}
+                valueLabel={dbLabel(levels.rms_r)}
+                tone="good"
+              />
             </div>
           </div>
 
@@ -83,6 +136,10 @@ export function Audio({
             <pre className="font-sample" style={{ margin: 0, fontSize: 11, lineHeight: 1.7 }}>
               /mk3/audio/peakL{"\n"}/mk3/audio/peakR{"\n"}/mk3/audio/rmsL{"\n"}/mk3/audio/rmsR
             </pre>
+            <div className="notice">
+              The listener is owned by the Tauri process and restarts when the tap port changes.
+              Use `mk3-lab monitor` when you need the hardware display dashboard instead.
+            </div>
           </div>
         </div>
       </Card>

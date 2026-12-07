@@ -17,7 +17,8 @@ validation still requires the hardware session.
 - MI_05 is bound to WinUSB without disturbing the MI_00 audio driver.
 - HID input, LED output and display output are all confirmed on hardware.
 - A Max for Live master tap sends stereo peak/RMS levels over OSC while Live
-  keeps using the MK3 ASIO driver.
+  keeps using the MK3 ASIO driver. The Tauri host listens on the tap port and
+  displays the levels in the Audio page and Dashboard.
 - Stereo pass-through and the live dashboard on both MK3 displays are confirmed.
 - The reusable `mk3-hardware` crate owns HID discovery, a background input event
   stream and the WinUSB display handle.
@@ -119,6 +120,7 @@ crates/mk3-midi/       MIDI mapping engine and edge tracker
 crates/mk3-ableton/    OSC/UDP client and Ableton state types
 crates/mk3-palette/    Shared shell/device palette (generated)
 crates/mk3-live/       Reusable MK3 live-surface engine
+crates/mk3-audio/      OSC audio-tap listener and level model
 app/desktop/           Tauri 2 + React desktop shell
 app/ableton-remote/    Ableton Remote Script
 design/                Canonical palette source

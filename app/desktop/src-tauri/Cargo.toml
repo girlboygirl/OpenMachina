@@ -17,6 +17,7 @@ tauri-build = { version = "2", features = [] }
 anyhow = "1"
 midir = "0.10"
 mk3-ableton = { path = "../../../crates/mk3-ableton" }
+mk3-audio = { path = "../../../crates/mk3-audio" }
 mk3-config = { path = "../../../crates/mk3-config" }
 mk3-hardware = { path = "../../../crates/mk3-hardware" }
 mk3-live = { path = "../../../crates/mk3-live" }

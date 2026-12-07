@@ -126,6 +126,18 @@ export interface AbletonSnapshot {
   state_seq: number;
 }
 
+export interface AudioSnapshot {
+  listening: boolean;
+  port: number;
+  stale: boolean;
+  packets: number;
+  peak_l: number;
+  peak_r: number;
+  rms_l: number;
+  rms_r: number;
+  error: string | null;
+}
+
 export interface LiveSnapshot {
   running: boolean;
   hardware_connected: boolean;
@@ -152,6 +164,7 @@ export interface Bootstrap {
   hardware: HardwareInfo;
   ableton: AbletonSnapshot;
   live_status: LiveSnapshot;
+  audio_status: AudioSnapshot;
   midi_ports: string[];
 }
 

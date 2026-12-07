@@ -3,11 +3,13 @@ use std::sync::{Arc, Mutex};
 
 use anyhow::{Result, anyhow};
 use mk3_ableton::AbletonCommand;
+use mk3_audio::AudioSnapshot;
 use mk3_config::Profile;
 use mk3_live::{LiveConfig, LiveSnapshot};
 use tauri::AppHandle;
 
 use crate::ableton_service::{self, AbletonSnapshot};
+use crate::audio_service::AudioService;
 use crate::config::{self, AppPaths, AppSettings};
 use crate::live_service::{self, LiveService};
 
@@ -20,6 +22,8 @@ pub struct AppState {
     pub ableton_tx: Mutex<Sender<AbletonCommand>>,
     pub live_status: Arc<Mutex<LiveSnapshot>>,
     pub live_service: Mutex<LiveService>,
+    pub audio_status: Arc<Mutex<AudioSnapshot>>,
+    pub audio_service: Mutex<AudioService>,
 }
 
 impl AppState {
@@ -42,6 +46,11 @@ impl AppState {
             status.clone(),
             live_status.clone(),
         );
+        let audio_status = Arc::new(Mutex::new(AudioSnapshot::disconnected(
+            settings.audio_tap_port,
+            Some("Starting audio tap listener".to_string()),
+        )));
+        let audio_service = AudioService::start(app.clone(), &settings, audio_status.clone());
         Ok(Self {
             paths,
             settings: Mutex::new(settings),
@@ -51,6 +60,8 @@ impl AppState {
             ableton_tx: Mutex::new(ableton_tx),
             live_status,
             live_service: Mutex::new(live_service),
+            audio_status,
+            audio_service: Mutex::new(audio_service),
         })
     }
 
@@ -86,6 +97,21 @@ impl AppState {
         Ok(())
     }
 
+    pub fn restart_audio(&self, app: &AppHandle) -> Result<()> {
+        let settings = self
+            .settings
+            .lock()
+            .map_err(|_| anyhow!("settings lock poisoned"))?
+            .clone();
+        let mut service = self
+            .audio_service
+            .lock()
+            .map_err(|_| anyhow!("audio service lock poisoned"))?;
+        service.stop();
+        *service = AudioService::start(app.clone(), &settings, self.audio_status.clone());
+        Ok(())
+    }
+
     pub fn stop_live(&self, app: &AppHandle) -> Result<()> {
         let mut service = self
             .live_service
@@ -98,6 +124,9 @@ impl AppState {
 
     pub fn shutdown(&self) {
         if let Ok(mut service) = self.live_service.lock() {
+            service.stop();
+        }
+        if let Ok(mut service) = self.audio_service.lock() {
             service.stop();
         }
     }

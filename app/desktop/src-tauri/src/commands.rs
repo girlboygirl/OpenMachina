@@ -1,5 +1,6 @@
 use anyhow::Result;
 use mk3_ableton::AbletonCommand;
+use mk3_audio::AudioSnapshot;
 use mk3_config::Profile;
 use mk3_live::{LiveConfig, LiveSnapshot};
 use serde::Serialize;
@@ -20,6 +21,7 @@ pub struct Bootstrap {
     pub hardware: HardwareInfo,
     pub ableton: AbletonSnapshot,
     pub live_status: LiveSnapshot,
+    pub audio_status: AudioSnapshot,
     pub midi_ports: Vec<String>,
 }
 
@@ -54,6 +56,11 @@ pub fn bootstrap(state: State<'_, AppState>) -> Result<Bootstrap, String> {
         .lock()
         .map_err(|_| "live status lock poisoned".to_string())?
         .clone();
+    let audio_status = state
+        .audio_status
+        .lock()
+        .map_err(|_| "audio status lock poisoned".to_string())?
+        .clone();
     let midi_ports = hardware::midi_ports().unwrap_or_default();
     Ok(Bootstrap {
         version: env!("CARGO_PKG_VERSION").to_string(),
@@ -64,6 +71,7 @@ pub fn bootstrap(state: State<'_, AppState>) -> Result<Bootstrap, String> {
         hardware: hardware::inspect(),
         ableton,
         live_status,
+        audio_status,
         midi_ports,
     })
 }
@@ -80,13 +88,24 @@ pub fn save_settings(
     if settings.ableton_control_port == settings.ableton_feedback_port {
         return Err("Ableton control and feedback ports must differ".to_string());
     }
+    let previous = state
+        .settings
+        .lock()
+        .map_err(|_| "settings lock poisoned".to_string())?
+        .clone();
     let paths = state.paths.clone();
     config::save_json(&paths.settings, &settings).map_err(text)?;
     *state
         .settings
         .lock()
-        .map_err(|_| "settings lock poisoned".to_string())? = settings;
-    state.restart_live(&app).map_err(text)
+        .map_err(|_| "settings lock poisoned".to_string())? = settings.clone();
+    if previous.display_fps != settings.display_fps {
+        state.restart_live(&app).map_err(text)?;
+    }
+    if previous.audio_tap_port != settings.audio_tap_port {
+        state.restart_audio(&app).map_err(text)?;
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -158,6 +177,15 @@ pub fn refresh_ableton(state: State<'_, AppState>) -> Result<(), String> {
         .map_err(|_| "Ableton channel lock poisoned".to_string())?
         .send(AbletonCommand::Refresh)
         .map_err(|_| "Ableton service is not running".to_string())
+}
+
+#[tauri::command]
+pub fn get_audio_status(state: State<'_, AppState>) -> Result<AudioSnapshot, String> {
+    Ok(state
+        .audio_status
+        .lock()
+        .map_err(|_| "audio status lock poisoned".to_string())?
+        .clone())
 }
 
 #[tauri::command]

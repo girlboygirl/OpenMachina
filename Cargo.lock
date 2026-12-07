@@ -2062,6 +2062,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "mk3-audio"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "serde",
+]
+
+[[package]]
 name = "mk3-config"
 version = "0.1.0"
 dependencies = [
@@ -2459,6 +2467,7 @@ dependencies = [
  "anyhow",
  "midir",
  "mk3-ableton",
+ "mk3-audio",
  "mk3-config",
  "mk3-hardware",
  "mk3-live",

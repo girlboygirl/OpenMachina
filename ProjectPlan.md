@@ -356,6 +356,12 @@ Status as of 2026-12-07.
   and restarts it when the layout or FPS settings change.
 - A live-surface lock file prevents the CLI and desktop host from driving the
   MK3 simultaneously. The host waits for its OSC bridge before opening HID.
+- `crates/mk3-audio` owns the master-tap UDP listener. The Tauri host exposes
+  peak/RMS levels to the Dashboard and Audio page and restarts the listener when
+  the tap port changes.
+- Audio levels were verified both with synthetic OSC packets on 57130 and with
+  the live M4L tap. Changing the port to 57140 and back restarted the listener
+  and resumed the feed.
 - The native shell was launched with the in-process live surface: it acquired
   the MK3, applied the saved layout, received Ableton state, restarted after a
   page-name change, and stopped/started cleanly. Physical-control and display
@@ -388,8 +394,8 @@ Status as of 2026-12-07.
 4. Add configurable live mappings, mute/solo shortcuts and pad colour feedback.
 5. Virtual MIDI routing helper (or document loopMIDI) for the standalone MIDI
    bridge.
-6. Wire the audio tap listener into the Tauri host, then validate the shell and
-   live surface together on hardware.
+6. Add the spectrum/LUFS DSP feed and validate the shell, live surface and audio
+   levels together on hardware.
 
 ### Working artifact layout
 
@@ -402,6 +408,7 @@ crates/mk3-midi/           MIDI mapping engine
 crates/mk3-ableton/        OSC client and Ableton state types
 crates/mk3-palette/        Shared shell/device palette (generated)
 crates/mk3-live/           Reusable MK3 live-surface engine
+crates/mk3-audio/          OSC audio-tap listener and level model
 app/desktop/               Tauri 2 + React desktop shell
 app/ableton-remote/        Ableton Remote Script
 design/                    Canonical palette source

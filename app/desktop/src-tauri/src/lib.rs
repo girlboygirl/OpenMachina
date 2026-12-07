@@ -1,4 +1,5 @@
 mod ableton_service;
+mod audio_service;
 mod commands;
 mod config;
 mod hardware;
@@ -23,6 +24,7 @@ pub fn run() {
             commands::ableton_command,
             commands::refresh_ableton,
             commands::get_ableton_status,
+            commands::get_audio_status,
             commands::get_live_status,
             commands::start_live,
             commands::stop_live,

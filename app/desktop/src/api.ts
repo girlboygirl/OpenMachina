@@ -5,6 +5,7 @@ import type {
   AbletonSnapshot,
   AbletonState,
   AppSettings,
+  AudioSnapshot,
   Bootstrap,
   HardwareInfo,
   LiveConfig,
@@ -166,6 +167,18 @@ const mockAbleton: AbletonSnapshot = {
   state_seq: 1,
 };
 
+const mockAudioStatus: AudioSnapshot = {
+  listening: true,
+  port: 57130,
+  stale: false,
+  packets: 4821,
+  peak_l: 0.72,
+  peak_r: 0.68,
+  rms_l: 0.35,
+  rms_r: 0.32,
+  error: null,
+};
+
 const mockLiveStatus: LiveSnapshot = {
   running: true,
   hardware_connected: true,
@@ -192,6 +205,7 @@ export const mockBootstrap: Bootstrap = {
   hardware: mockHardware,
   ableton: mockAbleton,
   live_status: mockLiveStatus,
+  audio_status: mockAudioStatus,
   midi_ports: ["Maschine MK3 Ctrl MIDI", "Microsoft GS Wavetable Synth"],
 };
 
@@ -230,6 +244,11 @@ export async function refreshAbleton(): Promise<void> {
 export async function getAbletonStatus(): Promise<AbletonSnapshot> {
   if (!isTauri) return structuredClone(mockAbleton);
   return invoke<AbletonSnapshot>("get_ableton_status");
+}
+
+export async function getAudioStatus(): Promise<AudioSnapshot> {
+  if (!isTauri) return structuredClone(mockAudioStatus);
+  return invoke<AudioSnapshot>("get_audio_status");
 }
 
 export async function getLiveStatus(): Promise<LiveSnapshot> {
@@ -293,4 +312,11 @@ export async function subscribeLive(
 ): Promise<UnlistenFn> {
   if (!isTauri) return () => {};
   return listen<LiveSnapshot>("live-state", (event) => callback(event.payload));
+}
+
+export async function subscribeAudio(
+  callback: (snapshot: AudioSnapshot) => void,
+): Promise<UnlistenFn> {
+  if (!isTauri) return () => {};
+  return listen<AudioSnapshot>("audio-levels", (event) => callback(event.payload));
 }

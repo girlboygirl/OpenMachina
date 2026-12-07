@@ -1,4 +1,4 @@
-import type { AbletonSnapshot, Bootstrap, LiveSnapshot, PageId } from "../types";
+import type { AbletonSnapshot, AudioSnapshot, Bootstrap, LiveSnapshot, PageId } from "../types";
 import {
   Badge,
   BipolarMeter,
@@ -13,6 +13,7 @@ export function Dashboard({
   bootstrap,
   ableton,
   liveStatus,
+  audioStatus,
   onNavigate,
   onRefresh,
   onStartLive,
@@ -23,6 +24,7 @@ export function Dashboard({
   bootstrap: Bootstrap;
   ableton: AbletonSnapshot | null;
   liveStatus: LiveSnapshot;
+  audioStatus: AudioSnapshot;
   onNavigate: (page: PageId) => void;
   onRefresh: () => void;
   onStartLive: () => void;
@@ -59,9 +61,9 @@ export function Dashboard({
         />
         <Stat
           label="Audio tap"
-          value={bootstrap.settings.demo_mode ? "Demo" : "Configured"}
-          tone="accent"
-          detail={`UDP ${bootstrap.settings.audio_tap_port}`}
+          value={!audioStatus.listening ? "Offline" : audioStatus.stale ? "Waiting" : "Live"}
+          tone={!audioStatus.listening ? "bad" : audioStatus.stale ? "warn" : "good"}
+          detail={audioStatus.error ?? `UDP ${audioStatus.port} / ${audioStatus.packets} packets`}
         />
       </div>
 
