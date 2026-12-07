@@ -921,6 +921,16 @@ fn build_button_leds(
     set_led_slot(&mut buttons, 1, if have_state { page_channel } else { 0 });
 
     let device_count = state.devices.len();
+    let has_device_on = state
+        .devices
+        .get(view.device)
+        .map(|device| {
+            device
+                .parameters
+                .iter()
+                .any(|parameter| parameter.name == "Device On")
+        })
+        .unwrap_or(false);
     set_named_button_led(
         &mut buttons,
         config,
@@ -945,7 +955,7 @@ fn build_button_leds(
         &mut buttons,
         config,
         "d8",
-        if have_state && device_count > 0 {
+        if have_state && has_device_on {
             NAV_LED_DIM
         } else {
             0
@@ -2009,7 +2019,13 @@ mod tests {
         let state = AbletonState {
             selected_track: 8,
             devices: vec![
-                mk3_ableton::DeviceState::default(),
+                mk3_ableton::DeviceState {
+                    parameters: vec![mk3_ableton::ParameterState {
+                        name: "Device On".to_string(),
+                        ..mk3_ableton::ParameterState::default()
+                    }],
+                    ..mk3_ableton::DeviceState::default()
+                },
                 mk3_ableton::DeviceState::default(),
             ],
             tracks: (0..10)
