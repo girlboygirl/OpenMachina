@@ -32,6 +32,7 @@ from __future__ import annotations
 import json
 import queue
 import socket
+import struct
 import threading
 import time
 
@@ -40,6 +41,8 @@ from _Framework.ControlSurface import ControlSurface
 CONTROL_PORT = 57131
 FEEDBACK_PORT = 57132
 STATE_INTERVAL = 0.1
+METER_INTERVAL = 1.0 / 60.0
+MAX_METER_TRACKS = 32
 
 
 def _meter_value(track, name):
@@ -48,6 +51,12 @@ def _meter_value(track, name):
         return float(getattr(track, name))
     except Exception:
         return 0.0
+
+
+def _clamp_meter(value):
+    if value != value:
+        return 0.0
+    return max(0.0, min(1.0, value))
 
 
 def _osc_string(value):
@@ -74,8 +83,6 @@ def _osc_message(address, values):
 
 
 def struct_pack_float(value):
-    import struct
-
     return struct.pack(">f", float(value))
 
 
@@ -101,8 +108,6 @@ def _parse_osc(data):
         if tag == "f":
             if offset + 4 > len(data):
                 break
-            import struct
-
             values.append(struct.unpack(">f", data[offset : offset + 4])[0])
             offset += 4
         elif tag == "i":
@@ -131,11 +136,24 @@ class OpenMachina(ControlSurface):
         self._control_socket.settimeout(0.5)
 
         self._feedback_socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self._meter_socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self._meter_lock = threading.Lock()
+        self._meter_tracks = []
+        self._meter_names = []
+        self._meter_listeners = []
+        self._meter_values = []
+        self._meter_dirty = False
 
         self._listener = threading.Thread(
             target=self._listen, name="OpenMachinaRemote", daemon=True
         )
         self._listener.start()
+
+        self._sync_meter_listeners()
+        self._meter_thread = threading.Thread(
+            target=self._send_meters, name="OpenMachinaMeters", daemon=True
+        )
+        self._meter_thread.start()
 
         self._last_state = 0.0
         self.schedule_message(1, self._poll)
@@ -143,12 +161,20 @@ class OpenMachina(ControlSurface):
 
     def disconnect(self):
         self._running = False
+        self._stop_meter_listeners()
+        meter_thread = getattr(self, "_meter_thread", None)
+        if meter_thread is not None and meter_thread.is_alive():
+            meter_thread.join(timeout=1.0)
         try:
             self._control_socket.close()
         except OSError:
             pass
         try:
             self._feedback_socket.close()
+        except OSError:
+            pass
+        try:
+            self._meter_socket.close()
         except OSError:
             pass
         if self._listener.is_alive():
@@ -167,6 +193,112 @@ class OpenMachina(ControlSurface):
             if parsed is not None:
                 self._commands.put(parsed)
 
+    def _sync_meter_listeners(self):
+        tracks = list(self._song.tracks)[:MAX_METER_TRACKS]
+        names = [str(track.name) for track in tracks]
+        if len(tracks) == len(self._meter_tracks) and names == self._meter_names:
+            return
+        self._stop_meter_listeners()
+        self._meter_tracks = tracks
+        self._meter_names = names
+        with self._meter_lock:
+            self._meter_values = [(0.0, 0.0) for _ in tracks]
+            self._meter_dirty = True
+        listeners = []
+        for index, track in enumerate(tracks):
+            if not (
+                hasattr(track, "output_meter_left")
+                and hasattr(track, "output_meter_right")
+            ):
+                continue
+            left_callback = self._meter_callback(index, "left")
+            right_callback = self._meter_callback(index, "right")
+            try:
+                track.add_output_meter_left_listener(left_callback)
+                track.add_output_meter_right_listener(right_callback)
+            except Exception:
+                try:
+                    track.remove_output_meter_left_listener(left_callback)
+                except Exception:
+                    pass
+                try:
+                    track.remove_output_meter_right_listener(right_callback)
+                except Exception:
+                    pass
+                continue
+            listeners.append((track, left_callback, right_callback))
+        self._meter_listeners = listeners
+        self._refresh_meter_values()
+
+    def _stop_meter_listeners(self):
+        listeners = self._meter_listeners
+        self._meter_listeners = []
+        for track, left_callback, right_callback in listeners:
+            try:
+                track.remove_output_meter_left_listener(left_callback)
+            except Exception:
+                pass
+            try:
+                track.remove_output_meter_right_listener(right_callback)
+            except Exception:
+                pass
+        self._meter_tracks = []
+        self._meter_names = []
+        with self._meter_lock:
+            self._meter_values = []
+            self._meter_dirty = False
+
+    def _refresh_meter_values(self):
+        for index, track in enumerate(self._meter_tracks):
+            try:
+                left = _clamp_meter(float(track.output_meter_left))
+                right = _clamp_meter(float(track.output_meter_right))
+            except Exception:
+                continue
+            with self._meter_lock:
+                if index < len(self._meter_values):
+                    self._meter_values[index] = (left, right)
+                    self._meter_dirty = True
+
+    def _meter_callback(self, index, side):
+        property_name = "output_meter_%s" % side
+
+        def callback():
+            try:
+                value = _clamp_meter(float(getattr(self._meter_tracks[index], property_name)))
+            except Exception:
+                return
+            with self._meter_lock:
+                if index >= len(self._meter_values):
+                    return
+                left, right = self._meter_values[index]
+                if side == "left":
+                    left = value
+                else:
+                    right = value
+                self._meter_values[index] = (left, right)
+                self._meter_dirty = True
+
+        return callback
+
+    def _send_meters(self):
+        while self._running:
+            time.sleep(METER_INTERVAL)
+            with self._meter_lock:
+                if not self._meter_dirty:
+                    continue
+                self._meter_dirty = False
+                values = [value for pair in self._meter_values for value in pair]
+            if not values:
+                continue
+            try:
+                self._meter_socket.sendto(
+                    _osc_message("/live/meters", values),
+                    ("127.0.0.1", FEEDBACK_PORT),
+                )
+            except OSError:
+                break
+
     def _poll(self):
         if not self._running:
             return
@@ -181,6 +313,10 @@ class OpenMachina(ControlSurface):
                 self.log_message("OpenMachina command error: %s" % error)
 
         now = time.monotonic()
+        try:
+            self._sync_meter_listeners()
+        except Exception as error:
+            self.log_message("OpenMachina meter sync error: %s" % error)
         if now - self._last_state >= STATE_INTERVAL:
             self._last_state = now
             try:

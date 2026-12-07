@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
-use mk3_ableton::{AbletonCommand, AbletonState, DeviceState, ParameterState, TrackState};
+use mk3_ableton::{AbletonCommand, AbletonState, DeviceState, ParameterState};
 use mk3_audio::AudioState;
 use mk3_display::Canvas;
 use mk3_hardware::{DeviceEvent, Mk3Display, Mk3Hid, Mk3Lock};
@@ -45,9 +45,8 @@ const SEND_STEP: f64 = 0.001;
 const PARAMETER_STEP: f64 = 0.002;
 const FLUSH_INTERVAL: Duration = Duration::from_millis(100);
 const STATUS_INTERVAL: Duration = Duration::from_millis(500);
-const METER_FPS: u32 = 30;
-const METER_FPS_CAP: u32 = 60;
-const METER_SMOOTHING: Duration = Duration::from_millis(100);
+// Metering screens render at 60 fps now that track meters arrive at ~60 Hz.
+const METER_FPS: u32 = 60;
 const ENCODER_CELLS: usize = 8;
 const PAGE_LED_DIM: u8 = 4;
 const NAV_LED_DIM: u8 = 3;
@@ -206,82 +205,6 @@ fn reconcile_selection(
     }
 }
 
-#[derive(Clone, Copy, Default)]
-struct MeterPair {
-    left: f32,
-    right: f32,
-}
-
-impl MeterPair {
-    fn from_track(track: &TrackState) -> Self {
-        Self {
-            left: meter_level(track.output_meter_left),
-            right: meter_level(track.output_meter_right),
-        }
-    }
-
-    fn lerp(self, target: Self, fraction: f32) -> Self {
-        Self {
-            left: self.left + (target.left - self.left) * fraction,
-            right: self.right + (target.right - self.right) * fraction,
-        }
-    }
-}
-
-fn meter_level(value: f64) -> f32 {
-    if value.is_finite() {
-        value.clamp(0.0, 1.0) as f32
-    } else {
-        0.0
-    }
-}
-
-struct MeterAnimation {
-    from: MeterPair,
-    to: MeterPair,
-    started: Instant,
-}
-
-impl MeterAnimation {
-    fn value(&self, now: Instant) -> MeterPair {
-        let elapsed = now.saturating_duration_since(self.started).as_secs_f32();
-        let fraction = (elapsed / METER_SMOOTHING.as_secs_f32()).clamp(0.0, 1.0);
-        self.from.lerp(self.to, fraction)
-    }
-}
-
-#[derive(Default)]
-struct MeterSmoother {
-    tracks: Vec<MeterAnimation>,
-}
-
-impl MeterSmoother {
-    fn update(&mut self, tracks: &[TrackState], now: Instant) {
-        self.tracks.truncate(tracks.len());
-        for (index, track) in tracks.iter().enumerate() {
-            let target = MeterPair::from_track(track);
-            if let Some(animation) = self.tracks.get_mut(index) {
-                let from = animation.value(now);
-                *animation = MeterAnimation {
-                    from,
-                    to: target,
-                    started: now,
-                };
-            } else {
-                self.tracks.push(MeterAnimation {
-                    from: target,
-                    to: target,
-                    started: now,
-                });
-            }
-        }
-    }
-
-    fn value(&self, index: usize, now: Instant) -> Option<MeterPair> {
-        self.tracks.get(index).map(|animation| animation.value(now))
-    }
-}
-
 pub fn run(bridge: Arc<dyn AbletonBridge>, live: LiveConfig, options: RunOptions) -> Result<()> {
     live.validate()?;
     let _lock = Mk3Lock::acquire()?;
@@ -314,7 +237,6 @@ pub fn run(bridge: Arc<dyn AbletonBridge>, live: LiveConfig, options: RunOptions
     };
 
     let mut state = AbletonState::default();
-    let mut meter_smoother = MeterSmoother::default();
     let mut have_state = false;
     let mut hardware_connected = true;
     let mut view = ViewState::new(&live);
@@ -374,7 +296,6 @@ pub fn run(bridge: Arc<dyn AbletonBridge>, live: LiveConfig, options: RunOptions
             }
 
             state = next;
-            meter_smoother.update(&state.tracks, Instant::now());
             if !have_state {
                 have_state = true;
                 view.sync_to_track(state.selected_track, live.mixer_bank_size);
@@ -442,14 +363,13 @@ pub fn run(bridge: Arc<dyn AbletonBridge>, live: LiveConfig, options: RunOptions
         }
 
         let render_fps = if view.page == LivePageKind::Mixer {
-            options.fps.clamp(METER_FPS, METER_FPS_CAP)
+            METER_FPS
         } else {
             options.fps.max(1)
         };
         let render_period = Duration::from_secs_f32(1.0 / render_fps as f32);
         if last_render.elapsed() >= render_period {
-            let now = Instant::now();
-            last_render = now;
+            last_render = Instant::now();
             let audio = options
                 .audio_state
                 .as_ref()
@@ -457,15 +377,11 @@ pub fn run(bridge: Arc<dyn AbletonBridge>, live: LiveConfig, options: RunOptions
             draw_state(
                 &mut left,
                 &mut right,
-                DrawFrame {
-                    state: &state,
-                    view: &view,
-                    have_state,
-                    live: &live,
-                    audio: audio.as_ref(),
-                    meters: &meter_smoother,
-                    now,
-                },
+                &state,
+                &view,
+                have_state,
+                &live,
+                audio.as_ref(),
             );
             if let Some(active) = display.as_ref() {
                 let result = send_updates(active, DisplayId::Left, &mut left)
@@ -1079,26 +995,15 @@ fn send_updates(display: &Mk3Display, id: DisplayId, canvas: &mut Canvas) -> Res
     Ok(())
 }
 
-struct DrawFrame<'a> {
-    state: &'a AbletonState,
-    view: &'a ViewState,
+fn draw_state(
+    left: &mut Canvas,
+    right: &mut Canvas,
+    state: &AbletonState,
+    view: &ViewState,
     have_state: bool,
-    live: &'a LiveConfig,
-    audio: Option<&'a AudioState>,
-    meters: &'a MeterSmoother,
-    now: Instant,
-}
-
-fn draw_state(left: &mut Canvas, right: &mut Canvas, frame: DrawFrame<'_>) {
-    let DrawFrame {
-        state,
-        view,
-        have_state,
-        live,
-        audio,
-        meters,
-        now,
-    } = frame;
+    live: &LiveConfig,
+    audio: Option<&AudioState>,
+) {
     left.clear(BG);
     right.clear(BG);
     left.fill_rect(0, 0, DISPLAY_WIDTH as i32, 44, PANEL);
@@ -1153,7 +1058,7 @@ fn draw_state(left: &mut Canvas, right: &mut Canvas, frame: DrawFrame<'_>) {
         LivePageKind::Channel => draw_channel_main(left, right, state),
         LivePageKind::Device => draw_device_main(left, right, state, view.device),
         LivePageKind::Mixer => match view.mixer_screen {
-            MixerScreen::Tracks => draw_mixer_tracks(left, right, state, view, live, meters, now),
+            MixerScreen::Tracks => draw_mixer_tracks(left, right, state, view, live),
             MixerScreen::Levels => {
                 draw_loudness_screen(left, audio);
                 draw_spectrum_screen(right, audio, None);
@@ -1422,11 +1327,9 @@ fn draw_mixer_tracks(
     state: &AbletonState,
     view: &ViewState,
     live: &LiveConfig,
-    meters: &MeterSmoother,
-    now: Instant,
 ) {
-    draw_meter_column(left, state, view, 0, live.mixer_bank_size, meters, now);
-    draw_meter_column(right, state, view, 4, live.mixer_bank_size, meters, now);
+    draw_meter_column(left, state, view, 0, live.mixer_bank_size);
+    draw_meter_column(right, state, view, 4, live.mixer_bank_size);
 }
 
 fn draw_meter_column(
@@ -1435,8 +1338,6 @@ fn draw_meter_column(
     view: &ViewState,
     start: usize,
     bank_size: usize,
-    meters: &MeterSmoother,
-    now: Instant,
 ) {
     for column in 0..4 {
         let slot = start + column;
@@ -1459,11 +1360,8 @@ fn draw_meter_column(
         if focused {
             canvas.fill_rect(x + 4, 70, 104, 1, YELLOW);
         }
-        let levels = meters
-            .value(track_index, now)
-            .unwrap_or_else(|| MeterPair::from_track(track));
-        draw_vertical_meter(canvas, x + 10, 76, 40, 100, levels.left);
-        draw_vertical_meter(canvas, x + 62, 76, 40, 100, levels.right);
+        draw_vertical_meter(canvas, x + 10, 76, 40, 100, track.output_meter_left as f32);
+        draw_vertical_meter(canvas, x + 62, 76, 40, 100, track.output_meter_right as f32);
         canvas.draw_text("L", x + 10, 178, 1, DIM);
         canvas.draw_text("R", x + 62, 178, 1, DIM);
     }
@@ -1959,58 +1857,6 @@ mod tests {
         assert_eq!(state.selected_track, 1);
         assert_eq!(view.focus, 1);
         assert_eq!(view.selection_hold.map(|hold| hold.track), Some(1));
-    }
-
-    #[test]
-    fn meter_smoothing_lerps_between_state_updates() {
-        let mut smoother = MeterSmoother::default();
-        let start = Instant::now();
-        let quiet = mk3_ableton::TrackState {
-            output_meter_left: 0.2,
-            output_meter_right: 0.2,
-            ..mk3_ableton::TrackState::default()
-        };
-        smoother.update(std::slice::from_ref(&quiet), start);
-        assert!((smoother.value(0, start).unwrap().left - 0.2).abs() < 1.0e-6);
-
-        let loud = mk3_ableton::TrackState {
-            output_meter_left: 0.8,
-            output_meter_right: 0.6,
-            ..mk3_ableton::TrackState::default()
-        };
-        let update = start + Duration::from_millis(10);
-        smoother.update(std::slice::from_ref(&loud), update);
-        let levels = smoother.value(0, update).unwrap();
-        assert!((levels.left - 0.2).abs() < 1.0e-6);
-        assert!((levels.right - 0.2).abs() < 1.0e-6);
-
-        let halfway = smoother
-            .value(0, update + Duration::from_millis(50))
-            .unwrap();
-        assert!((halfway.left - 0.5).abs() < 1.0e-6);
-        assert!((halfway.right - 0.4).abs() < 1.0e-6);
-
-        let settled = smoother
-            .value(0, update + Duration::from_millis(100))
-            .unwrap();
-        assert!((settled.left - 0.8).abs() < 1.0e-6);
-        assert!((settled.right - 0.6).abs() < 1.0e-6);
-    }
-
-    #[test]
-    fn meter_smoothing_clamps_and_handles_new_tracks() {
-        let mut smoother = MeterSmoother::default();
-        let now = Instant::now();
-        let track = mk3_ableton::TrackState {
-            output_meter_left: 1.5,
-            output_meter_right: f64::NAN,
-            ..mk3_ableton::TrackState::default()
-        };
-        smoother.update(&[track], now);
-        let levels = smoother.value(0, now).unwrap();
-        assert!((levels.left - 1.0).abs() < 1.0e-6);
-        assert_eq!(levels.right, 0.0);
-        assert!(smoother.value(1, now).is_none());
     }
 
     #[test]

@@ -391,7 +391,8 @@ Status as of 2026-12-07.
   the default.
 - Mixer view now uses Ableton track output meters above the encoder cards and
   cycles through Tracks, Loudness and Spectrum screens with the Mixer button.
-  Metering screens run at up to 30 fps (up to 60 fps if configured).
+  Metering screens run at 60 fps, driven by a ~60 Hz meter-only OSC stream from
+  the Remote Script's track output-meter listeners.
 - The master tap now provides twelve log-spaced stereo spectrum bands
   (60 Hz-10 kHz) in addition to peak/RMS, EBU R128 loudness and true peak.
 - The native shell was launched with the in-process live surface: it acquired

@@ -3,7 +3,7 @@
 pub mod osc;
 
 use std::net::UdpSocket;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
@@ -46,6 +46,12 @@ impl AbletonState {
         let index = usize::try_from(self.selected_track).ok()?;
         self.tracks.get(index)
     }
+}
+
+#[derive(Debug, Clone)]
+pub enum AbletonPacket {
+    State(AbletonState),
+    Meters(Vec<f32>),
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
@@ -378,14 +384,14 @@ impl AbletonClient {
         }
     }
 
-    /// Wait for the next `/live/state` message and decode its JSON payload.
-    pub fn recv_state(&self, timeout: Duration) -> Result<Option<AbletonState>> {
+    /// Wait for the next packet from the Remote Script.
+    pub fn recv_packet(&self, timeout: Duration) -> Result<Option<AbletonPacket>> {
         self.feedback
             .set_read_timeout(Some(timeout))
             .context("failed to set feedback timeout")?;
-        let mut buffer = vec![0u8; 1024 * 1024];
+        let mut buffer = vec![0u8; 256 * 1024];
         match self.feedback.recv_from(&mut buffer) {
-            Ok((length, _)) => parse_state_packet(&buffer[..length]),
+            Ok((length, _)) => parse_packet(&buffer[..length]),
             Err(error)
                 if matches!(
                     error.kind(),
@@ -394,36 +400,78 @@ impl AbletonClient {
             {
                 Ok(None)
             }
-            Err(error) => Err(error).context("failed to receive Ableton state"),
+            Err(error) => Err(error).context("failed to receive Ableton packet"),
+        }
+    }
+
+    /// Wait for the next `/live/state` message and decode its JSON payload.
+    pub fn recv_state(&self, timeout: Duration) -> Result<Option<AbletonState>> {
+        let started = Instant::now();
+        loop {
+            let remaining = timeout.saturating_sub(started.elapsed());
+            if remaining.is_zero() {
+                return Ok(None);
+            }
+            match self.recv_packet(remaining)? {
+                Some(AbletonPacket::State(state)) => return Ok(Some(state)),
+                Some(AbletonPacket::Meters(_)) => {}
+                None => return Ok(None),
+            }
+        }
+    }
+
+    /// Non-blocking packet poll.
+    pub fn try_recv_packet(&self) -> Result<Option<AbletonPacket>> {
+        self.feedback
+            .set_nonblocking(true)
+            .context("failed to set feedback socket non-blocking")?;
+        let mut buffer = vec![0u8; 256 * 1024];
+        match self.feedback.recv_from(&mut buffer) {
+            Ok((length, _)) => parse_packet(&buffer[..length]),
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => Ok(None),
+            Err(error) => Err(error).context("failed to poll Ableton packet"),
         }
     }
 
     /// Non-blocking state poll.
     pub fn try_recv_state(&self) -> Result<Option<AbletonState>> {
-        self.feedback
-            .set_nonblocking(true)
-            .context("failed to set feedback socket non-blocking")?;
-        let mut buffer = vec![0u8; 1024 * 1024];
-        match self.feedback.recv_from(&mut buffer) {
-            Ok((length, _)) => parse_state_packet(&buffer[..length]),
-            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => Ok(None),
-            Err(error) => Err(error).context("failed to poll Ableton state"),
+        match self.try_recv_packet()? {
+            Some(AbletonPacket::State(state)) => Ok(Some(state)),
+            Some(AbletonPacket::Meters(_)) | None => Ok(None),
         }
     }
 }
 
-fn parse_state_packet(packet: &[u8]) -> Result<Option<AbletonState>> {
+fn parse_packet(packet: &[u8]) -> Result<Option<AbletonPacket>> {
     let Some(message) = osc::parse(packet) else {
         return Ok(None);
     };
-    if message.address != "/live/state" {
-        return Ok(None);
+    match message.address.as_str() {
+        "/live/state" => {
+            let Some(json) = message.first_string() else {
+                bail!("Ableton state message did not contain a JSON string");
+            };
+            let state = serde_json::from_str(json).context("failed to parse Ableton state JSON")?;
+            Ok(Some(AbletonPacket::State(state)))
+        }
+        "/live/meters" => {
+            let mut values = Vec::with_capacity(message.values.len());
+            for value in message.values {
+                if let OscValue::Float(value) = value
+                    && value.is_finite()
+                {
+                    values.push(value.clamp(0.0, 1.0));
+                }
+            }
+            if values.is_empty() {
+                Ok(None)
+            } else {
+                values.truncate(64);
+                Ok(Some(AbletonPacket::Meters(values)))
+            }
+        }
+        _ => Ok(None),
     }
-    let Some(json) = message.first_string() else {
-        bail!("Ableton state message did not contain a JSON string");
-    };
-    let state = serde_json::from_str(json).context("failed to parse Ableton state JSON")?;
-    Ok(Some(state))
 }
 
 #[cfg(test)]
@@ -454,7 +502,26 @@ mod tests {
     fn state_packet_round_trip() {
         let json = r#"{"tempo": 100.0, "tracks": [], "devices": []}"#;
         let packet = osc::encode("/live/state", &[OscArg::Str(json.to_string())]);
-        let state = parse_state_packet(&packet).unwrap().unwrap();
+        let Some(AbletonPacket::State(state)) = parse_packet(&packet).unwrap() else {
+            panic!("expected state packet");
+        };
         assert_eq!(state.tempo, 100.0);
+    }
+
+    #[test]
+    fn meter_packet_round_trip() {
+        let packet = osc::encode(
+            "/live/meters",
+            &[
+                OscArg::Float(0.1),
+                OscArg::Float(0.2),
+                OscArg::Float(0.3),
+                OscArg::Float(0.4),
+            ],
+        );
+        let Some(AbletonPacket::Meters(values)) = parse_packet(&packet).unwrap() else {
+            panic!("expected meter packet");
+        };
+        assert_eq!(values, vec![0.1, 0.2, 0.3, 0.4]);
     }
 }

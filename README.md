@@ -58,7 +58,7 @@ validation still requires the hardware session.
   the two modes are mutually exclusive and share the same surface lock.
 - The MK3 mixer page now has per-track output meters above the encoder cards,
   plus mixer-screen modes for loudness and spectrum. Metering screens refresh
-  at 30 fps by default.
+  at 60 fps, fed by a ~60 Hz meter-only stream from the Remote Script.
 - The master tap also carries a twelve-band stereo spectrum; the live surface
   draws left/right spectrum views when the Mixer button is pressed again while
   already in Mixer mode.

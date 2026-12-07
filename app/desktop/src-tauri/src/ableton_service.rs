@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use mk3_ableton::{AbletonClient, AbletonCommand, AbletonState};
+use mk3_ableton::{AbletonClient, AbletonCommand, AbletonPacket, AbletonState};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
@@ -45,6 +45,8 @@ pub fn start(
             let mut client: Option<AbletonClient> = None;
             let mut last_attempt = Instant::now() - Duration::from_secs(10);
             let mut state_seq = 0u64;
+            let mut latest_state: Option<AbletonState> = None;
+            let mut last_emit = Instant::now() - Duration::from_secs(1);
 
             loop {
                 if client.is_none() && last_attempt.elapsed() >= Duration::from_secs(2) {
@@ -55,6 +57,8 @@ pub fn start(
                     ) {
                         Ok(new_client) => {
                             client = Some(new_client);
+                            latest_state = None;
+                            state_seq = 0;
                             publish(
                                 &app,
                                 &status,
@@ -66,6 +70,7 @@ pub fn start(
                                     state: None,
                                     state_seq: 0,
                                 },
+                                true,
                             );
                         }
                         Err(error) => {
@@ -76,6 +81,7 @@ pub fn start(
                                     &settings,
                                     Some(format!("{error:#}")),
                                 ),
+                                true,
                             );
                         }
                     }
@@ -85,6 +91,9 @@ pub fn start(
                     if let Some(active) = client.as_ref()
                         && let Err(error) = active.apply(&command)
                     {
+                        client = None;
+                        latest_state = None;
+                        state_seq = 0;
                         publish(
                             &app,
                             &status,
@@ -96,14 +105,17 @@ pub fn start(
                                 state: None,
                                 state_seq: 0,
                             },
+                            true,
                         );
                     }
                 }
 
                 if let Some(active) = client.as_ref() {
-                    match active.recv_state(Duration::from_millis(150)) {
-                        Ok(Some(state)) => {
+                    match active.recv_packet(Duration::from_millis(150)) {
+                        Ok(Some(AbletonPacket::State(state))) => {
                             state_seq += 1;
+                            latest_state = Some(state.clone());
+                            last_emit = Instant::now();
                             publish(
                                 &app,
                                 &status,
@@ -115,11 +127,40 @@ pub fn start(
                                     state: Some(state),
                                     state_seq,
                                 },
+                                true,
+                            );
+                        }
+                        Ok(Some(AbletonPacket::Meters(values))) => {
+                            let Some(state) = latest_state.as_mut() else {
+                                continue;
+                            };
+                            if !apply_meter_values(state, &values) {
+                                continue;
+                            }
+                            state_seq += 1;
+                            let emit = last_emit.elapsed() >= Duration::from_millis(100);
+                            if emit {
+                                last_emit = Instant::now();
+                            }
+                            publish(
+                                &app,
+                                &status,
+                                AbletonSnapshot {
+                                    connected: true,
+                                    control_port: settings.ableton_control_port,
+                                    feedback_port: settings.ableton_feedback_port,
+                                    error: None,
+                                    state: Some(state.clone()),
+                                    state_seq,
+                                },
+                                emit,
                             );
                         }
                         Ok(None) => {}
                         Err(error) => {
                             client = None;
+                            latest_state = None;
+                            state_seq = 0;
                             publish(
                                 &app,
                                 &status,
@@ -127,6 +168,7 @@ pub fn start(
                                     &settings,
                                     Some(format!("{error:#}")),
                                 ),
+                                true,
                             );
                         }
                     }
@@ -139,9 +181,72 @@ pub fn start(
     tx
 }
 
-fn publish(app: &AppHandle, status: &Arc<Mutex<AbletonSnapshot>>, snapshot: AbletonSnapshot) {
+fn apply_meter_values(state: &mut AbletonState, values: &[f32]) -> bool {
+    let mut changed = false;
+    for (index, track) in state.tracks.iter_mut().enumerate() {
+        let Some(left) = values.get(index * 2).copied() else {
+            break;
+        };
+        let Some(right) = values.get(index * 2 + 1).copied() else {
+            break;
+        };
+        let left = left.clamp(0.0, 1.0) as f64;
+        let right = right.clamp(0.0, 1.0) as f64;
+        if (track.output_meter_left - left).abs() > f64::EPSILON
+            || (track.output_meter_right - right).abs() > f64::EPSILON
+        {
+            changed = true;
+        }
+        track.output_meter_left = left;
+        track.output_meter_right = right;
+        track.output_meter_level = left.max(right);
+    }
+    changed
+}
+
+fn publish(
+    app: &AppHandle,
+    status: &Arc<Mutex<AbletonSnapshot>>,
+    snapshot: AbletonSnapshot,
+    emit: bool,
+) {
     if let Ok(mut guard) = status.lock() {
         *guard = snapshot.clone();
     }
-    let _ = app.emit("ableton-state", &snapshot);
+    if emit {
+        let _ = app.emit("ableton-state", &snapshot);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mk3_ableton::TrackState;
+
+    #[test]
+    fn merges_meter_packets_into_track_state() {
+        let mut state = AbletonState {
+            tracks: vec![TrackState::default(), TrackState::default()],
+            ..AbletonState::default()
+        };
+        assert!(apply_meter_values(&mut state, &[0.1, 0.2, 0.3, 0.4]));
+        assert!((state.tracks[0].output_meter_left - 0.1).abs() < 1.0e-6);
+        assert!((state.tracks[0].output_meter_right - 0.2).abs() < 1.0e-6);
+        assert!((state.tracks[1].output_meter_left - 0.3).abs() < 1.0e-6);
+        assert!((state.tracks[1].output_meter_right - 0.4).abs() < 1.0e-6);
+    }
+
+    #[test]
+    fn ignores_short_or_unchanged_meter_packets() {
+        let mut state = AbletonState {
+            tracks: vec![TrackState::default()],
+            ..AbletonState::default()
+        };
+        assert!(!apply_meter_values(&mut state, &[]));
+        assert!(!apply_meter_values(&mut state, &[0.0]));
+        assert!(apply_meter_values(&mut state, &[1.5, -0.5]));
+        assert!((state.tracks[0].output_meter_left - 1.0).abs() < 1.0e-6);
+        assert_eq!(state.tracks[0].output_meter_right, 0.0);
+        assert!(!apply_meter_values(&mut state, &[1.0, 0.0]));
+    }
 }
