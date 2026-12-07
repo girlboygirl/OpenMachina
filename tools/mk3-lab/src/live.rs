@@ -83,7 +83,7 @@ pub fn run(args: Args) -> Result<()> {
             stop: Arc::new(AtomicBool::new(false)),
             max_duration: args.seconds.map(Duration::from_secs),
             audio_state: None,
-            led_colors: LedColors::default(),
+            led_colors: Arc::new(Mutex::new(LedColors::default())),
             on_status: Some(printer),
         },
     )

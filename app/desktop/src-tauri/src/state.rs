@@ -5,7 +5,7 @@ use anyhow::{Result, anyhow};
 use mk3_ableton::AbletonCommand;
 use mk3_audio::AudioState;
 use mk3_config::Profile;
-use mk3_live::{LiveConfig, LiveSnapshot};
+use mk3_live::{LedColors, LiveConfig, LiveSnapshot};
 use tauri::AppHandle;
 
 use crate::ableton_service::{self, AbletonSnapshot};
@@ -27,6 +27,7 @@ pub struct AppState {
     pub midi_service: Mutex<MidiService>,
     pub audio_status: Arc<Mutex<AudioState>>,
     pub audio_service: Mutex<AudioService>,
+    pub led_colors: Arc<Mutex<LedColors>>,
 }
 
 impl AppState {
@@ -35,6 +36,9 @@ impl AppState {
         let settings = config::load_settings(&paths)?;
         let live = config::load_live(&paths)?;
         let profile = config::load_profile(&paths)?;
+        let led_colors = Arc::new(Mutex::new(
+            config::led_colors(&settings).unwrap_or_default(),
+        ));
         let status = Arc::new(Mutex::new(AbletonSnapshot::disconnected(
             &settings,
             Some("Starting Ableton bridge".to_string()),
@@ -52,9 +56,12 @@ impl AppState {
                 &settings,
                 live.clone(),
                 ableton_tx.clone(),
-                status.clone(),
-                audio_status.clone(),
-                live_status.clone(),
+                live_service::LiveInputs {
+                    ableton_status: status.clone(),
+                    audio_status: audio_status.clone(),
+                    led_colors: led_colors.clone(),
+                    live_status: live_status.clone(),
+                },
             )
         } else {
             LiveService::idle()
@@ -83,6 +90,7 @@ impl AppState {
             midi_service: Mutex::new(midi_service),
             audio_status,
             audio_service: Mutex::new(audio_service),
+            led_colors,
         })
     }
 
@@ -165,9 +173,12 @@ impl AppState {
             &settings,
             live,
             commands,
-            self.ableton_status.clone(),
-            self.audio_status.clone(),
-            self.live_status.clone(),
+            live_service::LiveInputs {
+                ableton_status: self.ableton_status.clone(),
+                audio_status: self.audio_status.clone(),
+                led_colors: self.led_colors.clone(),
+                live_status: self.live_status.clone(),
+            },
         );
         let snapshot = self
             .live_status

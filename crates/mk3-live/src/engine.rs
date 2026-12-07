@@ -98,7 +98,7 @@ pub struct RunOptions {
     pub stop: Arc<std::sync::atomic::AtomicBool>,
     pub max_duration: Option<Duration>,
     pub audio_state: Option<Arc<Mutex<AudioState>>>,
-    pub led_colors: LedColors,
+    pub led_colors: Arc<Mutex<LedColors>>,
     pub on_status: Option<LiveStatusSink>,
 }
 
@@ -111,7 +111,7 @@ impl Default for RunOptions {
             stop: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             max_duration: None,
             audio_state: None,
-            led_colors: LedColors::default(),
+            led_colors: Arc::new(Mutex::new(LedColors::default())),
             on_status: None,
         }
     }
@@ -471,19 +471,18 @@ pub fn run(bridge: Arc<dyn AbletonBridge>, live: LiveConfig, options: RunOptions
                     display = None;
                 }
             }
-            if leds_ok
-                && let Err(error) = update_leds(
-                    &hid,
-                    &config,
-                    &state,
-                    have_state,
-                    &view,
-                    &live,
-                    options.led_colors,
-                )
-            {
-                last_error = Some(format!("LED update failed: {error:#}"));
-                leds_ok = false;
+            if leds_ok {
+                let led_colors = options
+                    .led_colors
+                    .lock()
+                    .map(|colors| *colors)
+                    .unwrap_or_default();
+                if let Err(error) =
+                    update_leds(&hid, &config, &state, have_state, &view, &live, led_colors)
+                {
+                    last_error = Some(format!("LED update failed: {error:#}"));
+                    leds_ok = false;
+                }
             }
         }
 
@@ -504,6 +503,11 @@ pub fn run(bridge: Arc<dyn AbletonBridge>, live: LiveConfig, options: RunOptions
     }
     flush_mixer(bridge.as_ref(), &mut pending, &state, &live, &view)?;
     // Do not leave transport/group/pad LEDs stuck on after the process exits.
+    let led_colors = options
+        .led_colors
+        .lock()
+        .map(|colors| *colors)
+        .unwrap_or_default();
     let _ = update_leds(
         &hid,
         &config,
@@ -511,7 +515,7 @@ pub fn run(bridge: Arc<dyn AbletonBridge>, live: LiveConfig, options: RunOptions
         false,
         &ViewState::new(&live),
         &live,
-        options.led_colors,
+        led_colors,
     );
     if let Some(sink) = &options.on_status {
         let mut snapshot = LiveSnapshot::stopped();

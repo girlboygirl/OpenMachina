@@ -167,12 +167,17 @@ export default function App() {
     }
   }
 
-  async function handleSaveSettings(settings: AppSettings) {
+  async function handleSaveSettings(
+    settings: AppSettings,
+    options?: { silent?: boolean },
+  ) {
     try {
       await saveSettings(settings);
       setSurfaceModeState(settings.surface_mode);
       setBootstrap((current) => (current ? { ...current, settings } : current));
-      notify("success", "Settings saved");
+      if (!options?.silent) {
+        notify("success", "Settings saved");
+      }
     } catch (cause) {
       notify("error", String(cause));
     }
@@ -436,7 +441,7 @@ export default function App() {
           {page === "display" && (
             <Display
               settings={bootstrap.settings}
-              onSave={(settings) => void handleSaveSettings(settings)}
+              onSave={(settings, options) => void handleSaveSettings(settings, options)}
               onDisplayTest={(pattern) => void handleDisplayTest(pattern)}
             />
           )}

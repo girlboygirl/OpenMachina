@@ -31,7 +31,7 @@ export function Display({
   onDisplayTest,
 }: {
   settings: AppSettings;
-  onSave: (settings: AppSettings) => void;
+  onSave: (settings: AppSettings, options?: { silent?: boolean }) => void;
   onDisplayTest: (pattern: "amber" | "white" | "off") => void;
 }) {
   const [draft, setDraft] = useState(settings);
@@ -51,8 +51,10 @@ export function Display({
     LED_TARGETS.find((target) => target.key === ledTarget)?.label ?? "LED";
 
   function chooseLedColor(hex: string) {
-    setDraft({ ...draft, [ledTarget]: hex });
-    setDirty(true);
+    const next = { ...draft, [ledTarget]: hex };
+    setDraft(next);
+    setDirty(false);
+    onSave(next, { silent: true });
   }
 
   return (
@@ -130,23 +132,7 @@ export function Display({
         </div>
       </Card>
 
-      <Card
-        title="LED palette"
-        subtitle="18 MK3 hues ? four brightness levels"
-        actions={
-          dirty ? (
-            <Button
-              variant="primary"
-              onClick={() => {
-                onSave(draft);
-                setDirty(false);
-              }}
-            >
-              Save LED palette
-            </Button>
-          ) : undefined
-        }
-      >
+      <Card title="LED palette" subtitle="18 MK3 hues x four brightness levels">
         <div className="led-targets" aria-label="LED colour target">
           {LED_TARGETS.map((target) => (
             <button
@@ -203,7 +189,7 @@ export function Display({
         <p className="field-hint">
           Select a target above, then click a palette swatch. These are the
           exact 18 hues and four brightness levels available on the MK3.
-          Saving restarts the live surface.
+          Selections save immediately.
         </p>
         {selectedLedIndex < 0 && (
           <p className="field-hint">

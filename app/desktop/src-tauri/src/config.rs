@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result, bail};
 use mk3_config::Profile;
 use mk3_live::{LedColors, LiveConfig};
-use mk3_protocol::ColorRgb;
+use mk3_protocol::{ColorRgb, ControllerConfig};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone)]
@@ -134,8 +134,38 @@ pub fn led_colors(settings: &AppSettings) -> Result<LedColors> {
     })
 }
 
+/// Snap the editable LED colour strings to exact indexed-palette values.
+/// The MK3 cannot display arbitrary RGB, so storing the quantised value keeps
+/// the shell selection and hardware output in sync.
+pub fn normalize_led_colors(settings: &mut AppSettings) -> Result<bool> {
+    let config = ControllerConfig::load_embedded()
+        .map_err(|error| anyhow::anyhow!("failed to load MK3 LED palette: {error}"))?;
+    let mut changed = false;
+    for value in [
+        &mut settings.group_active_color,
+        &mut settings.group_inactive_color,
+        &mut settings.pad_playing_color,
+        &mut settings.pad_recording_color,
+        &mut settings.pad_loaded_color,
+    ] {
+        let color = parse_hex_color(value)?;
+        let index = config.nearest_palette_index(color) as usize;
+        let entry = &config.indexed_led_mapping[index];
+        let hex = format!("#{:02x}{:02x}{:02x}", entry.red, entry.green, entry.blue);
+        if *value != hex {
+            *value = hex;
+            changed = true;
+        }
+    }
+    Ok(changed)
+}
+
 pub fn load_settings(paths: &AppPaths) -> Result<AppSettings> {
-    load_or_default(&paths.settings, AppSettings::default)
+    let mut settings = load_or_default(&paths.settings, AppSettings::default)?;
+    if normalize_led_colors(&mut settings)? {
+        save_json(&paths.settings, &settings)?;
+    }
+    Ok(settings)
 }
 
 pub fn load_live(paths: &AppPaths) -> Result<LiveConfig> {
@@ -197,6 +227,30 @@ mod tests {
         let colors = led_colors(&AppSettings::default()).unwrap();
         assert_eq!(colors.group_active, ColorRgb::new(0, 255, 0));
         assert_eq!(colors.group_inactive, ColorRgb::new(0, 40, 0));
+    }
+
+    #[test]
+    fn normalizes_colors_to_palette() {
+        let mut settings = AppSettings {
+            group_active_color: "#7bcf9b".to_string(),
+            pad_loaded_color: "#ffffff".to_string(),
+            ..AppSettings::default()
+        };
+        assert!(normalize_led_colors(&mut settings).unwrap());
+        let config = ControllerConfig::load_embedded().unwrap();
+        let green_index = config.nearest_palette_index(ColorRgb::new(123, 207, 155)) as usize;
+        let green = &config.indexed_led_mapping[green_index];
+        assert_eq!(
+            settings.group_active_color,
+            format!("#{:02x}{:02x}{:02x}", green.red, green.green, green.blue)
+        );
+        let white_index = config.nearest_palette_index(ColorRgb::WHITE) as usize;
+        let white = &config.indexed_led_mapping[white_index];
+        assert_eq!(
+            settings.pad_loaded_color,
+            format!("#{:02x}{:02x}{:02x}", white.red, white.green, white.blue)
+        );
+        assert!(!normalize_led_colors(&mut settings).unwrap());
     }
 
     #[test]

@@ -9,7 +9,7 @@ use std::time::Duration;
 use anyhow::{Context, Result, anyhow};
 use mk3_ableton::{AbletonCommand, AbletonState};
 use mk3_audio::AudioState;
-use mk3_live::{AbletonBridge, LiveConfig, LiveSnapshot, LiveStatusSink, RunOptions};
+use mk3_live::{AbletonBridge, LedColors, LiveConfig, LiveSnapshot, LiveStatusSink, RunOptions};
 use tauri::{AppHandle, Emitter};
 
 use crate::ableton_service::AbletonSnapshot;
@@ -53,6 +53,13 @@ pub struct LiveService {
     handle: Option<JoinHandle<()>>,
 }
 
+pub struct LiveInputs {
+    pub ableton_status: Arc<Mutex<AbletonSnapshot>>,
+    pub audio_status: Arc<Mutex<AudioState>>,
+    pub led_colors: Arc<Mutex<LedColors>>,
+    pub live_status: Arc<Mutex<LiveSnapshot>>,
+}
+
 impl LiveService {
     pub fn idle() -> Self {
         Self {
@@ -66,10 +73,14 @@ impl LiveService {
         settings: &AppSettings,
         live: LiveConfig,
         ableton_commands: Sender<AbletonCommand>,
-        ableton_status: Arc<Mutex<AbletonSnapshot>>,
-        audio_status: Arc<Mutex<AudioState>>,
-        status: Arc<Mutex<LiveSnapshot>>,
+        inputs: LiveInputs,
     ) -> Self {
+        let LiveInputs {
+            ableton_status,
+            audio_status,
+            led_colors,
+            live_status: status,
+        } = inputs;
         let stop = Arc::new(AtomicBool::new(false));
         let thread_stop = stop.clone();
         let ableton_ready = ableton_status.clone();
@@ -80,15 +91,6 @@ impl LiveService {
             Err(error) => {
                 let mut snapshot = LiveSnapshot::stopped();
                 snapshot.error = Some(format!("{error:#}"));
-                publish(&app, &status, snapshot);
-                return Self { stop, handle: None };
-            }
-        };
-        let led_colors = match crate::config::led_colors(settings) {
-            Ok(colors) => colors,
-            Err(error) => {
-                let mut snapshot = LiveSnapshot::stopped();
-                snapshot.error = Some(format!("invalid LED colour: {error:#}"));
                 publish(&app, &status, snapshot);
                 return Self { stop, handle: None };
             }
@@ -128,7 +130,7 @@ impl LiveService {
                         stop: thread_stop.clone(),
                         max_duration: None,
                         audio_state: Some(audio_status.clone()),
-                        led_colors,
+                        led_colors: led_colors.clone(),
                         on_status: Some(sink.clone()),
                     };
                     match mk3_live::run(bridge.clone(), live.clone(), options) {

@@ -93,7 +93,7 @@ pub fn bootstrap(state: State<'_, AppState>) -> Result<Bootstrap, String> {
 
 #[tauri::command]
 pub fn save_settings(
-    settings: AppSettings,
+    mut settings: AppSettings,
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
@@ -103,7 +103,8 @@ pub fn save_settings(
     if settings.ableton_control_port == settings.ableton_feedback_port {
         return Err("Ableton control and feedback ports must differ".to_string());
     }
-    config::led_colors(&settings).map_err(text)?;
+    config::normalize_led_colors(&mut settings).map_err(text)?;
+    let led_colors = config::led_colors(&settings).map_err(text)?;
     let previous = state
         .settings
         .lock()
@@ -115,6 +116,10 @@ pub fn save_settings(
         .settings
         .lock()
         .map_err(|_| "settings lock poisoned".to_string())? = settings.clone();
+    *state
+        .led_colors
+        .lock()
+        .map_err(|_| "LED colour lock poisoned".to_string())? = led_colors;
     if previous.audio_tap_port != settings.audio_tap_port {
         state.restart_audio(&app).map_err(text)?;
     }
@@ -125,11 +130,6 @@ pub fn save_settings(
     } else {
         if previous.display_fps != settings.display_fps
             || previous.display_font != settings.display_font
-            || previous.group_active_color != settings.group_active_color
-            || previous.group_inactive_color != settings.group_inactive_color
-            || previous.pad_playing_color != settings.pad_playing_color
-            || previous.pad_recording_color != settings.pad_recording_color
-            || previous.pad_loaded_color != settings.pad_loaded_color
         {
             state.restart_live(&app).map_err(text)?;
         }
