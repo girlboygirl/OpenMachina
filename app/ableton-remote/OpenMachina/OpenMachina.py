@@ -181,7 +181,9 @@ class OpenMachina(ControlSurface):
                     except OSError:
                         pass
             raise
-        self.log_message("OpenMachina remote script started (60 Hz meter stream)")
+        self.log_message(
+            "OpenMachina remote script started (60 Hz meters, single control socket)"
+        )
 
     def disconnect(self):
         self._running = False
