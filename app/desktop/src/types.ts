@@ -253,7 +253,7 @@ export type AbletonCommand =
 
 export type PageId =
   | "dashboard"
-  | "hardware"
+  | "status"
   | "ableton"
   | "midi"
   | "live"

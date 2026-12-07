@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { AppSettings, Bootstrap } from "../types";
-import { Badge, Button, Card, Field, Toggle } from "../components";
+import { Button, Card, Field, Toggle } from "../components";
 
 export function Settings({
   bootstrap,
@@ -23,13 +23,13 @@ export function Settings({
   };
 
   return (
-    <div className="page-grid">
+    <div className="page-grid settings-page">
       <Card
-        title="Application settings"
-        subtitle="Stored in the OpenMachina AppData folder"
+        title="Application"
+        subtitle="Startup, display and standalone MIDI"
         actions={
           <>
-            {dirty && <Badge tone="warn">unsaved</Badge>}
+            {dirty && <span className="unsaved">Unsaved changes</span>}
             <Button
               variant="primary"
               disabled={!dirty}
@@ -45,45 +45,9 @@ export function Settings({
       >
         <div className="form-grid">
           <Field
-            label="Ableton control port"
-            hint="OSC commands sent to the Remote Script. Changes require an app restart."
+            label="Display refresh"
+            hint="General pages default to 30 fps; metering screens run at 60 fps."
           >
-            <input
-              type="number"
-              min={1024}
-              max={65535}
-              value={draft.ableton_control_port}
-              onChange={(event) =>
-                update({ ...draft, ableton_control_port: Number(event.target.value) })
-              }
-            />
-          </Field>
-          <Field
-            label="Ableton feedback port"
-            hint="The Remote Script sends JSON state here. Changes require an app restart."
-          >
-            <input
-              type="number"
-              min={1024}
-              max={65535}
-              value={draft.ableton_feedback_port}
-              onChange={(event) =>
-                update({ ...draft, ableton_feedback_port: Number(event.target.value) })
-              }
-            />
-          </Field>
-          <Field label="Audio tap port" hint="OSC port used by the Max for Live master tap.">
-            <input
-              type="number"
-              min={1024}
-              max={65535}
-              value={draft.audio_tap_port}
-              onChange={(event) =>
-                update({ ...draft, audio_tap_port: Number(event.target.value) })
-              }
-            />
-          </Field>
-          <Field label="Display refresh rate" hint="1–120 fps.">
             <input
               type="number"
               min={1}
@@ -104,8 +68,8 @@ export function Settings({
             />
           </Field>
           <Field
-            label="MIDI output port"
-            hint="Target port for the standalone MIDI bridge. Matched by name fragment."
+            label="MIDI output"
+            hint="Target port for the standalone MIDI bridge."
           >
             <input
               value={draft.midi_output_port}
@@ -114,7 +78,7 @@ export function Settings({
           </Field>
         </div>
 
-        <div className="vstack" style={{ marginTop: 18 }}>
+        <div className="vstack toggle-stack">
           <Toggle
             checked={draft.ableton_auto_connect}
             onChange={(value) => update({ ...draft, ableton_auto_connect: value })}
@@ -131,38 +95,70 @@ export function Settings({
             checked={draft.demo_mode}
             onChange={(value) => update({ ...draft, demo_mode: value })}
             label="Demo mode"
-            hint="Shows demo data when no hardware or Ableton session is available (UI preview only)."
+            hint="Shows demo data when no hardware or Ableton session is available."
           />
         </div>
+
+        <details className="advanced">
+          <summary>Advanced networking</summary>
+          <div className="form-grid">
+            <Field
+              label="Ableton control port"
+              hint="OSC commands sent to the Remote Script. Requires an app restart."
+            >
+              <input
+                type="number"
+                min={1024}
+                max={65535}
+                value={draft.ableton_control_port}
+                onChange={(event) =>
+                  update({
+                    ...draft,
+                    ableton_control_port: Number(event.target.value),
+                  })
+                }
+              />
+            </Field>
+            <Field
+              label="Ableton feedback port"
+              hint="Remote Script state feedback. Requires an app restart."
+            >
+              <input
+                type="number"
+                min={1024}
+                max={65535}
+                value={draft.ableton_feedback_port}
+                onChange={(event) =>
+                  update({
+                    ...draft,
+                    ableton_feedback_port: Number(event.target.value),
+                  })
+                }
+              />
+            </Field>
+            <Field label="Audio tap port" hint="OSC port used by the master tap device.">
+              <input
+                type="number"
+                min={1024}
+                max={65535}
+                value={draft.audio_tap_port}
+                onChange={(event) =>
+                  update({ ...draft, audio_tap_port: Number(event.target.value) })
+                }
+              />
+            </Field>
+          </div>
+          <p className="field-hint">
+            OSC port changes require an app restart. Do not run `mk3-lab live` and the shell at
+            the same time; both own the MK3 interfaces.
+          </p>
+        </details>
       </Card>
 
-      <Card title="Configuration" subtitle="Local files and runtime">
-        <dl className="kv">
-          <dt>Config root</dt>
-          <dd className="path">{bootstrap.config_root}</dd>
-          <dt>Settings</dt>
-          <dd className="path">{bootstrap.config_root}\\settings.json</dd>
-          <dt>Live layout</dt>
-          <dd className="path">{bootstrap.config_root}\\live.json</dd>
-          <dt>MIDI profile</dt>
-          <dd className="path">{bootstrap.config_root}\\profiles\\default.json</dd>
-          <dt>App version</dt>
-          <dd className="mono">{bootstrap.version}</dd>
-        </dl>
-      </Card>
-
-      <Card title="Port notes" subtitle="Why restart may be needed">
-        <div className="notice">
-          <p>
-            Changing the Ableton or audio ports requires an app restart so the OSC service
-            rebinds.
-          </p>
-          <p>
-            Do not run <code>mk3-lab live</code> and this app together; both own the MK3
-            interfaces and the feedback port.
-          </p>
-        </div>
-      </Card>
+      <p className="page-note">
+        Configuration: <span className="mono">{bootstrap.config_root}</span> · v
+        {bootstrap.version}
+      </p>
     </div>
   );
 }

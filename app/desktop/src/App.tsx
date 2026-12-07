@@ -15,7 +15,6 @@ import type {
 import {
   getAudioStatus,
   getSurfaceStatus,
-  isTauri,
   listMidiPorts,
   loadBootstrap,
   refreshAbleton,
@@ -34,9 +33,9 @@ import {
   subscribeLive,
   subscribeMidi,
 } from "./api";
-import { Badge, Button } from "./components";
+import { Button } from "./components";
 import { Dashboard } from "./pages/Dashboard";
-import { Hardware } from "./pages/Hardware";
+import { Status } from "./pages/Status";
 import { Ableton } from "./pages/Ableton";
 import { MidiProfiles } from "./pages/MidiProfiles";
 import { LivePages } from "./pages/LivePages";
@@ -44,26 +43,88 @@ import { Display } from "./pages/Display";
 import { Audio } from "./pages/Audio";
 import { Settings } from "./pages/Settings";
 
-const navItems: Array<{ id: PageId; label: string; icon: string }> = [
-  { id: "dashboard", label: "Dashboard", icon: "◈" },
-  { id: "hardware", label: "Hardware", icon: "▤" },
-  { id: "ableton", label: "Ableton", icon: "♬" },
-  { id: "live", label: "Live Pages", icon: "▦" },
-  { id: "midi", label: "MIDI Profiles", icon: "⌘" },
-  { id: "display", label: "Display", icon: "◫" },
-  { id: "audio", label: "Audio", icon: "◉" },
-  { id: "settings", label: "Settings", icon: "⚙" },
+const navItems: Array<{ id: PageId; label: string }> = [
+  { id: "dashboard", label: "Dashboard" },
+  { id: "ableton", label: "Ableton" },
+  { id: "live", label: "Live Pages" },
+  { id: "midi", label: "MIDI Profiles" },
+  { id: "display", label: "Display" },
+  { id: "audio", label: "Audio" },
+  { id: "status", label: "Status" },
+  { id: "settings", label: "Settings" },
 ];
 
+function NavIcon({ page }: { page: PageId }) {
+  return (
+    <span className="nav-icon" aria-hidden="true">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3">
+        {page === "dashboard" && (
+          <>
+            <rect x="2.2" y="2.2" width="4.4" height="4.4" rx="1" />
+            <rect x="9.4" y="2.2" width="4.4" height="4.4" rx="1" />
+            <rect x="2.2" y="9.4" width="4.4" height="4.4" rx="1" />
+            <rect x="9.4" y="9.4" width="4.4" height="4.4" rx="1" />
+          </>
+        )}
+        {page === "ableton" && (
+          <>
+            <circle cx="8" cy="8" r="5.6" />
+            <path d="M6.7 5.5 10.5 8l-3.8 2.5z" fill="currentColor" stroke="none" />
+          </>
+        )}
+        {page === "live" && (
+          <>
+            <rect x="2.2" y="3.2" width="11.6" height="3" rx="0.8" />
+            <rect x="2.2" y="9.8" width="11.6" height="3" rx="0.8" />
+            <path d="M4.5 4.7h.1M4.5 11.3h.1" strokeWidth="2.2" strokeLinecap="round" />
+          </>
+        )}
+        {page === "midi" && (
+          <>
+            <path d="M6.2 11.5V4.1l5.6-1.2v7.4" />
+            <ellipse cx="4.6" cy="11.8" rx="1.7" ry="1.3" />
+            <ellipse cx="10.2" cy="10.5" rx="1.7" ry="1.3" />
+          </>
+        )}
+        {page === "display" && (
+          <>
+            <rect x="1.8" y="2.8" width="12.4" height="8.2" rx="1" />
+            <path d="M6 13.4h4M8 11v2.4" strokeLinecap="round" />
+          </>
+        )}
+        {page === "audio" && (
+          <>
+            <path d="M2.5 7.5v1M5 4.8v6.4M7.5 2.8v10.4M10 5.6v4.8M12.5 6.8v2.4M15 7.4v1.2" strokeLinecap="round" />
+          </>
+        )}
+        {page === "status" && (
+          <>
+            <circle cx="8" cy="8" r="5.7" />
+            <path d="M5 8.2h1.7l1-2.2 1.5 4.2 1-2h1.8" strokeLinecap="round" strokeLinejoin="round" />
+          </>
+        )}
+        {page === "settings" && (
+          <>
+            <path d="M2.2 4.2h11.6M2.2 8h11.6M2.2 11.8h11.6" strokeLinecap="round" />
+            <circle cx="5.2" cy="4.2" r="1.3" fill="var(--bg-deep)" />
+            <circle cx="10.4" cy="8" r="1.3" fill="var(--bg-deep)" />
+            <circle cx="6.8" cy="11.8" r="1.3" fill="var(--bg-deep)" />
+          </>
+        )}
+      </svg>
+    </span>
+  );
+}
+
 const pageMeta: Record<PageId, { title: string; subtitle: string }> = {
-  dashboard: { title: "Dashboard", subtitle: "Hardware, session and configuration overview" },
-  hardware: { title: "Hardware", subtitle: "MK3 interfaces, LEDs and display diagnostics" },
-  ableton: { title: "Ableton", subtitle: "Remote Script control and live state feedback" },
-  live: { title: "Live Pages", subtitle: "Editable page order and encoder assignments" },
-  midi: { title: "MIDI Profiles", subtitle: "Standalone MIDI mapping for MK3 controls" },
-  display: { title: "Display", subtitle: "Typeface, refresh and screen tests" },
-  audio: { title: "Audio", subtitle: "Master tap, system reference and DSP direction" },
-  settings: { title: "Settings", subtitle: "Ports, startup and configuration storage" },
+  dashboard: { title: "Dashboard", subtitle: "Session, transport and surface mode" },
+  status: { title: "Status", subtitle: "Connections, diagnostics and controller tests" },
+  ableton: { title: "Ableton", subtitle: "Transport, tracks and devices" },
+  live: { title: "Live Pages", subtitle: "Page order and encoder assignments" },
+  midi: { title: "MIDI Profiles", subtitle: "Standalone MIDI mapping" },
+  display: { title: "Display", subtitle: "Screens, refresh and LED palette" },
+  audio: { title: "Audio", subtitle: "Master metering and analysis" },
+  settings: { title: "Settings", subtitle: "Application behavior and storage" },
 };
 
 type Toast = { kind: "success" | "error"; message: string } | null;
@@ -85,7 +146,6 @@ export default function App() {
   const [page, setPageState] = useState<PageId>(() => pageFromHash());
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<Toast>(null);
-  const [refreshing, setRefreshing] = useState(false);
 
   function notify(kind: "success" | "error", message: string) {
     setToast({ kind, message });
@@ -242,7 +302,6 @@ export default function App() {
   }
 
   async function handleRefresh() {
-    setRefreshing(true);
     try {
       const [hardware, midi_ports, surface, audio] = await Promise.all([
         refreshHardware(),
@@ -265,11 +324,9 @@ export default function App() {
       setMidiStatus(surface.midi);
       setAudioStatus(audio);
       await refreshAbleton();
-      notify("success", "Hardware, surface and audio status refreshed");
+      notify("success", "Status refreshed");
     } catch (cause) {
       notify("error", String(cause));
-    } finally {
-      setRefreshing(false);
     }
   }
 
@@ -326,9 +383,6 @@ export default function App() {
   }
 
   const meta = pageMeta[page];
-  const deviceOnline = bootstrap.hardware.hid.length > 0;
-  const displayOnline = bootstrap.hardware.display_present;
-  const abletonOnline = ableton?.connected ?? false;
 
   return (
     <div className="app-shell">
@@ -347,16 +401,11 @@ export default function App() {
               className={page === item.id ? "active" : ""}
               onClick={() => setPage(item.id)}
             >
-              <span className="nav-icon">{item.icon}</span>
+              <NavIcon page={item.id} />
               <span>{item.label}</span>
             </button>
           ))}
         </nav>
-        <div className="sidebar-footer">
-          <span>Configuration</span>
-          <code>{bootstrap.config_root}</code>
-          <span>v{bootstrap.version}</span>
-        </div>
       </aside>
 
       <main className="main">
@@ -364,24 +413,6 @@ export default function App() {
           <div className="page-heading">
             <h1>{meta.title}</h1>
             <p>{meta.subtitle}</p>
-          </div>
-          <div className="status-row">
-            {!isTauri && <Badge tone="warn">browser demo</Badge>}
-            <Badge tone={surfaceMode === "live" ? "good" : "accent"}>
-              {surfaceMode === "live" ? "live" : "MIDI"}
-            </Badge>
-            <Badge tone={deviceOnline ? "good" : "bad"}>
-              {deviceOnline ? "MK3 connected" : "MK3 offline"}
-            </Badge>
-            <Badge tone={displayOnline ? "good" : "warn"}>
-              {displayOnline ? "displays ready" : "display unavailable"}
-            </Badge>
-            <Badge tone={abletonOnline ? "good" : "warn"}>
-              {abletonOnline ? "Ableton linked" : "Ableton offline"}
-            </Badge>
-            <Button size="sm" onClick={() => void handleRefresh()} disabled={refreshing}>
-              {refreshing ? "Refreshing…" : "Refresh"}
-            </Button>
           </div>
         </header>
 
@@ -393,22 +424,20 @@ export default function App() {
               liveStatus={liveStatus ?? bootstrap.live_status}
               midiStatus={midiStatus ?? bootstrap.midi_status}
               surfaceMode={surfaceMode}
-              audioStatus={audioStatus ?? bootstrap.audio_status}
               onNavigate={setPage}
-              onRefresh={() => void handleRefresh()}
+              onCommand={(command) => void handleCommand(command)}
               onSetSurfaceMode={(mode) => void handleSetSurfaceMode(mode)}
               onStartLive={() => void handleSetSurfaceMode("live")}
               onStartMidi={() => void handleSetSurfaceMode("midi")}
               onStopLive={() => void handleStopLive()}
               onStopMidi={() => void handleStopMidi()}
-              onLedTest={(mode) => void handleLedTest(mode)}
-              onDisplayTest={(pattern) => void handleDisplayTest(pattern)}
             />
           )}
-          {page === "hardware" && (
-            <Hardware
-              hardware={bootstrap.hardware}
-              midiPorts={bootstrap.midi_ports}
+          {page === "status" && (
+            <Status
+              bootstrap={bootstrap}
+              ableton={ableton}
+              audioStatus={audioStatus ?? bootstrap.audio_status}
               onRefresh={() => void handleRefresh()}
               onLedTest={(mode) => void handleLedTest(mode)}
               onDisplayTest={(pattern) => void handleDisplayTest(pattern)}

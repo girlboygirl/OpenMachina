@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { ChannelAction, ChannelSlot, LiveConfig, LivePageKind } from "../types";
-import { Badge, Button, Card, Empty, Field, Toggle } from "../components";
+import { Button, Card, Empty, Field, Toggle } from "../components";
 
 const actionLabel = (action: ChannelAction) => {
   switch (action.type) {
@@ -103,7 +103,7 @@ export function LivePages({
         subtitle="Page order and encoder assignments stored in AppData"
         actions={
           <>
-            {dirty && <Badge tone="warn">unsaved</Badge>}
+            {dirty && <span className="unsaved">Unsaved changes</span>}
             <Button
               variant="primary"
               disabled={!dirty}
@@ -146,9 +146,9 @@ export function LivePages({
                     ↓
                   </button>
                 </div>
-                <Badge tone={page.default ? "accent" : "neutral"}>
+                <span className={`page-index ${page.default ? "default" : ""}`}>
                   {index + 1}
-                </Badge>
+                </span>
               </div>
               <div className="hstack">
                 <Button
@@ -261,74 +261,74 @@ export function LivePages({
         )}
       </Card>
 
-      <div className="grid-2">
-        <Card title="Device page" subtitle="Parameter handling">
-          <Field
-            label="Skip parameters"
-            hint="Comma-separated parameter names hidden from the eight device encoders."
-          >
-            <textarea
-              rows={3}
-              value={draft.skip_device_parameters.join(", ")}
-              onChange={(event) =>
-                update({
-                  ...draft,
-                  skip_device_parameters: event.target.value
-                    .split(",")
-                    .map((item) => item.trim())
-                    .filter(Boolean),
-                })
-              }
-            />
-          </Field>
-        </Card>
-
-        <Card title="Mixer page" subtitle="Track bank navigation">
-          <div className="form-grid">
-            <Field label="Bank size">
-              <input
-                type="number"
-                min={1}
-                max={8}
-                value={draft.mixer_bank_size}
+      <Card title="Page behavior" subtitle="Device parameters and mixer navigation">
+        <div className="grid-2">
+          <div className="vstack">
+            <span className="eyebrow">Device page</span>
+            <Field
+              label="Skip parameters"
+              hint="Comma-separated parameter names hidden from the eight device encoders."
+            >
+              <textarea
+                rows={3}
+                value={draft.skip_device_parameters.join(", ")}
                 onChange={(event) =>
-                  update({ ...draft, mixer_bank_size: Number(event.target.value) })
-                }
-              />
-            </Field>
-            <Field label="Wheel step">
-              <input
-                type="number"
-                min={-8}
-                max={8}
-                value={draft.wheel_step}
-                onChange={(event) =>
-                  update({ ...draft, wheel_step: Number(event.target.value) })
-                }
-              />
-            </Field>
-            <Field label="Arrow step">
-              <input
-                type="number"
-                min={1}
-                max={32}
-                value={draft.arrow_step}
-                onChange={(event) =>
-                  update({ ...draft, arrow_step: Number(event.target.value) })
+                  update({
+                    ...draft,
+                    skip_device_parameters: event.target.value
+                      .split(",")
+                      .map((item) => item.trim())
+                      .filter(Boolean),
+                  })
                 }
               />
             </Field>
           </div>
-        </Card>
-      </div>
-
-      <Card title="Live engine" subtitle="Saved layout is applied to the surface">
-        <div className="notice">
-          Saving this layout restarts the live surface so page order, page names, channel slots,
-          skipped device parameters and mixer navigation take effect. Page buttons select the
-          first enabled page of each type.
+          <div className="vstack">
+            <span className="eyebrow">Mixer page</span>
+            <div className="form-grid">
+              <Field label="Bank size">
+                <input
+                  type="number"
+                  min={1}
+                  max={8}
+                  value={draft.mixer_bank_size}
+                  onChange={(event) =>
+                    update({ ...draft, mixer_bank_size: Number(event.target.value) })
+                  }
+                />
+              </Field>
+              <Field label="Wheel step">
+                <input
+                  type="number"
+                  min={-8}
+                  max={8}
+                  value={draft.wheel_step}
+                  onChange={(event) =>
+                    update({ ...draft, wheel_step: Number(event.target.value) })
+                  }
+                />
+              </Field>
+              <Field label="Arrow step">
+                <input
+                  type="number"
+                  min={1}
+                  max={32}
+                  value={draft.arrow_step}
+                  onChange={(event) =>
+                    update({ ...draft, arrow_step: Number(event.target.value) })
+                  }
+                />
+              </Field>
+            </div>
+          </div>
         </div>
       </Card>
+
+      <p className="page-note">
+        Saving the layout restarts the live surface. Page buttons select the first enabled page
+        of each type.
+      </p>
     </div>
   );
 }

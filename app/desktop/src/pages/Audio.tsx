@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { AppSettings, AudioState } from "../types";
-import { Badge, Button, Card, Field, Meter, SectionTitle, Stat } from "../components";
+import { Button, Card, Field, Meter, SectionTitle } from "../components";
 
 const db = (value: number) => (value <= 1.0e-6 ? -120 : 20 * Math.log10(value));
 const dbLabel = (value: number) => `${db(value).toFixed(1)} dBFS`;
@@ -46,41 +46,14 @@ export function Audio({
 
   return (
     <div className="page-grid">
-      <div className="grid-4">
-        <Stat
-          label="Capture strategy"
-          value="Master tap"
-          tone="accent"
-          detail="Max for Live on Ableton master"
-        />
-        <Stat
-          label="Tap signal"
-          value={tapLabel}
-          tone={tapTone}
-          detail={tap.error ?? `UDP ${tap.port} / ${tap.packets} packets`}
-        />
-        <Stat
-          label="System signal"
-          value={systemLabel}
-          tone={systemTone}
-          detail={system.error ?? system.endpoint ?? "Windows default output"}
-        />
-        <Stat
-          label="Ableton driver"
-          value="MK3 ASIO"
-          tone="good"
-          detail="Live keeps 96 kHz / 384 samples"
-        />
-      </div>
-
       <div className="grid-2">
         <Card
           title="Ableton master tap"
           subtitle="Peak and RMS from the Max for Live master device"
           actions={
             <>
-              <Badge tone={tapTone}>{tapLabel}</Badge>
-              {dirty && <Badge tone="warn">unsaved</Badge>}
+              <span className={`state-${tapTone}`}>{tapLabel}</span>
+              {dirty && <span className="unsaved">Unsaved changes</span>}
               <Button
                 variant="primary"
                 disabled={!dirty}
@@ -168,19 +141,54 @@ export function Audio({
               <dd className="mono">{dbtpLabel(tap.true_peak_dbtp, tapActive)}</dd>
             </dl>
 
-            <SectionTitle title="Expected OSC messages" detail="29 Hz" />
-            <pre className="font-sample" style={{ margin: 0, fontSize: 11, lineHeight: 1.7 }}>
-              /mk3/audio/peakL{"\n"}/mk3/audio/peakR{"\n"}/mk3/audio/rmsL{"\n"}/mk3/audio/rmsR
-              {"\n"}/mk3/audio/lufsM{"\n"}/mk3/audio/lufsS{"\n"}/mk3/audio/lufsI
-              {"\n"}/mk3/audio/lra{"\n"}/mk3/audio/peakDb{"\n"}/mk3/audio/truePeakDb
-            </pre>
+            <SectionTitle title="Spectrum" detail="12 bands / 60 Hz-10 kHz" />
+            <div className="spectrum-preview">
+              {spectrumChannels.map(([label, bands]) => (
+                <div className="spectrum-row" key={label}>
+                  <span className="list-sub">{label}</span>
+                  <div className="spectrum-bars">
+                    {bands.map((value, index) => {
+                      const level = Math.max(
+                        2,
+                        Math.min(
+                          100,
+                          ((20 * Math.log10(Math.max(value, 1.0e-6)) + 60) / 60) * 100,
+                        ),
+                      );
+                      return (
+                        <span
+                          key={index}
+                          style={{ height: `${level}%` }}
+                          title={`${label} band ${index + 1}: ${dbLabel(value)}`}
+                        />
+                      );
+                    })}
+                    {bands.length === 0 && (
+                      <div className="field-hint">Waiting for the master tap.</div>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
         </Card>
 
         <Card
           title="System audio (WDM)"
           subtitle="Windows endpoint peak while Live owns native ASIO"
-          actions={<Badge tone={systemTone}>{systemLabel}</Badge>}
+          actions={
+            <span
+              className={
+                systemTone === "good"
+                  ? "state-good"
+                  : systemTone === "bad"
+                    ? "state-bad"
+                    : "state-muted"
+              }
+            >
+              {systemLabel}
+            </span>
+          }
         >
           <div className="vstack">
             <div className="list-row">
@@ -188,9 +196,9 @@ export function Audio({
                 <span className="list-title">Render endpoint</span>
                 <span className="list-sub">{system.endpoint ?? "Windows default output"}</span>
               </div>
-              <Badge tone={system.listening ? "good" : "bad"}>
-                {system.listening ? "listening" : "offline"}
-              </Badge>
+              <span className={system.listening ? "state-good" : "state-bad"}>
+                {system.listening ? "Listening" : "Offline"}
+              </span>
             </div>
 
             {system.error ? (
@@ -227,55 +235,10 @@ export function Audio({
         </Card>
       </div>
 
-      <Card title="Master spectrum" subtitle="12 log-spaced bands per channel, 60 Hz-10 kHz">
-        <div className="spectrum-preview">
-          {spectrumChannels.map(([label, bands]) => (
-            <div className="spectrum-row" key={label}>
-              <span className="list-sub">{label}</span>
-              <div className="spectrum-bars">
-                {bands.map((value, index) => {
-                  const level = Math.max(
-                    2,
-                    Math.min(100, ((20 * Math.log10(Math.max(value, 1.0e-6)) + 60) / 60) * 100),
-                  );
-                  return (
-                    <span
-                      key={index}
-                      style={{ height: `${level}%` }}
-                      title={`${label} band ${index + 1}: ${dbLabel(value)}`}
-                    />
-                  );
-                })}
-                {bands.length === 0 && (
-                  <div className="field-hint">Waiting for the master tap.</div>
-                )}
-              </div>
-            </div>
-          ))}
-        </div>
-      </Card>
-
-      <Card title="Capture paths" subtitle="Why the tap is required for Ableton">
-        <dl className="kv">
-          <dt>Direct WASAPI loopback</dt>
-          <dd>Unavailable while Live holds the MK3 ASIO driver exclusively.</dd>
-          <dt>Master insert tap</dt>
-          <dd>
-            Chosen primary Ableton path. `tools/m4l-tap/OpenMachina Tap.amxd` passes stereo audio
-            and sends peak/RMS over OSC while Live keeps MK3 ASIO.
-          </dd>
-          <dt>Windows WDM meter</dt>
-          <dd>
-            Read-only endpoint peak metering. It works alongside native ASIO and is used for the
-            system reference meters, not as an audio capture stream.
-          </dd>
-          <dt>FlexASIO fallback</dt>
-          <dd>
-            Changes Live's audio driver, removes MK3 inputs and adds roughly 50 ms latency. Not the
-            default.
-          </dd>
-        </dl>
-      </Card>
+      <p className="page-note">
+        The Ableton master tap drives peak, loudness and spectrum analysis. Windows endpoint
+        metering is a system-only reference.
+      </p>
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import type { AppSettings, Mapping, MidiStatus, Profile, SurfaceMode } from "../types";
-import { Badge, Button, Card, Empty, Field, Toggle } from "../components";
+import { Button, Card, Empty, Field, Toggle } from "../components";
 
 function mappingForType(type: string): Mapping {
   switch (type) {
@@ -74,7 +74,11 @@ export function MidiProfiles({
       <Card
         title="MIDI bridge"
         subtitle="Standalone MK3 control-to-MIDI service"
-        actions={<Badge tone={mode === "midi" ? "accent" : "neutral"}>{mode === "midi" ? "MIDI mode" : "inactive"}</Badge>}
+        actions={
+          <span className={mode === "midi" ? "state-accent" : "state-muted"}>
+            {mode === "midi" ? "MIDI mode" : "Inactive"}
+          </span>
+        }
       >
         <div className="vstack">
           <div className="list-row">
@@ -88,9 +92,17 @@ export function MidiProfiles({
                   : (status.error ?? "MIDI bridge is stopped")}
               </span>
             </div>
-            <Badge tone={status.running ? "good" : status.error ? "bad" : "warn"}>
-              {status.running ? "running" : "stopped"}
-            </Badge>
+            <span
+              className={
+                status.running
+                  ? "state-good"
+                  : status.error
+                    ? "state-bad"
+                    : "state-muted"
+              }
+            >
+              {status.running ? "Running" : "Stopped"}
+            </span>
           </div>
 
           <div className="list-row">
@@ -106,19 +118,17 @@ export function MidiProfiles({
                       : (status.scale_reason ?? "Scale unavailable")}
               </span>
             </div>
-            <Badge
-              tone={
-                !settings.scale_pads
-                  ? "neutral"
-                  : status.keyboard_mode && status.scale_active
-                    ? "good"
-                    : status.keyboard_mode
-                      ? "warn"
-                      : "neutral"
+            <span
+              className={
+                status.keyboard_mode && status.scale_active
+                  ? "state-good"
+                  : status.keyboard_mode
+                    ? "state-warn"
+                    : "state-muted"
               }
             >
-              {status.keyboard_mode ? "on" : "off"}
-            </Badge>
+              {status.keyboard_mode ? "On" : "Off"}
+            </span>
           </div>
 
           <div className="grid-2">
@@ -189,7 +199,7 @@ export function MidiProfiles({
         subtitle="Maps MK3 controls to a standalone MIDI output"
         actions={
           <>
-            {dirty && <Badge tone="warn">unsaved</Badge>}
+            {dirty && <span className="unsaved">Unsaved changes</span>}
             <Button
               variant="primary"
               disabled={!dirty}

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { AppSettings } from "../types";
-import { Badge, Button, Card, Field, SectionTitle } from "../components";
+import { Button, Card, Field } from "../components";
 import { LED_PALETTE } from "../ledPalette";
 
 type LedTarget =
@@ -61,10 +61,10 @@ export function Display({
     <div className="page-grid">
       <Card
         title="Display"
-        subtitle="Two 480×272 RGB565 screens on interface 5"
+        subtitle="Screens, refresh and test patterns"
         actions={
           <>
-            {dirty && <Badge tone="warn">unsaved</Badge>}
+            {dirty && <span className="unsaved">Unsaved changes</span>}
             <Button
               variant="primary"
               disabled={!dirty}
@@ -199,36 +199,6 @@ export function Display({
         )}
       </Card>
 
-      <Card title="Encoder strip preview" subtitle="Four labels per screen, as on the MK3">
-        <div className="encoder-preview">
-          {[
-            ["VOLUME", "0.72", 72],
-            ["PAN", "+0.02", 51],
-            ["SEND A", "0.10", 10],
-            ["SEND B", "0.25", 25],
-            ["FILTER", "0.63", 63],
-            ["RES", "0.24", 24],
-            ["ATTACK", "0.10", 10],
-            ["RELEASE", "0.34", 34],
-          ].map(([label, value, percent]) => (
-            <div className="encoder-cell" key={label}>
-              <div className="label">{label}</div>
-              <div className="value">{value}</div>
-              <div className="bar">
-                <span style={{ width: `${percent}%` }} />
-              </div>
-            </div>
-          ))}
-        </div>
-      </Card>
-
-      <Card title="Driver note" subtitle="Required Windows binding">
-        <div className="notice">
-          Displays require MI_05 on WinUSB. Keep MI_04 on the Microsoft HID driver and MI_00 audio
-          on the Native Instruments driver. If test patterns fail, the interface is likely not
-          bound to WinUSB.
-        </div>
-      </Card>
     </div>
   );
 }

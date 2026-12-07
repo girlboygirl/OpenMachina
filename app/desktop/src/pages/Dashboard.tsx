@@ -1,22 +1,27 @@
 import type {
+  AbletonCommand,
   AbletonSnapshot,
-  AudioState,
   Bootstrap,
   LiveSnapshot,
   MidiStatus,
   PageId,
   SurfaceMode,
 } from "../types";
-import {
-  Badge,
-  BipolarMeter,
-  Button,
-  Card,
-  Meter,
-  SectionTitle,
-  Stat,
-} from "../components";
+import { BipolarMeter, Button, Meter } from "../components";
 import { volumeLabel } from "../volume";
+
+const WORKSPACE_LINKS: Array<{
+  page: PageId;
+  label: string;
+  detail: string;
+}> = [
+  { page: "ableton", label: "Ableton", detail: "Tracks, transport and devices" },
+  { page: "live", label: "Live Pages", detail: "Page order and encoders" },
+  { page: "midi", label: "MIDI Profiles", detail: "Standalone mapping" },
+  { page: "display", label: "Display", detail: "Screens, refresh and LEDs" },
+  { page: "audio", label: "Audio", detail: "Tap, loudness and spectrum" },
+  { page: "status", label: "Status", detail: "Connections and tests" },
+];
 
 export function Dashboard({
   bootstrap,
@@ -24,117 +29,69 @@ export function Dashboard({
   liveStatus,
   midiStatus,
   surfaceMode,
-  audioStatus,
   onNavigate,
-  onRefresh,
+  onCommand,
   onSetSurfaceMode,
   onStartLive,
   onStartMidi,
   onStopLive,
   onStopMidi,
-  onLedTest,
-  onDisplayTest,
 }: {
   bootstrap: Bootstrap;
   ableton: AbletonSnapshot | null;
   liveStatus: LiveSnapshot;
   midiStatus: MidiStatus;
   surfaceMode: SurfaceMode;
-  audioStatus: AudioState;
   onNavigate: (page: PageId) => void;
-  onRefresh: () => void;
+  onCommand: (command: AbletonCommand) => void;
   onSetSurfaceMode: (mode: SurfaceMode) => void;
   onStartLive: () => void;
   onStartMidi: () => void;
   onStopLive: () => void;
   onStopMidi: () => void;
-  onLedTest: (mode: "all" | "off") => void;
-  onDisplayTest: (pattern: "amber" | "white" | "off") => void;
 }) {
-  const hardware = bootstrap.hardware;
   const state = ableton?.state ?? null;
   const selected = state?.tracks[state.selected_track] ?? null;
-  const displayOk = hardware.display_present;
-  const hidOk = hardware.hid.length > 0;
+  const live = surfaceMode === "live";
+  const surfaceRunning = live ? liveStatus.running : midiStatus.running;
+  const surfaceError = live ? liveStatus.error : midiStatus.error;
+  const enabledPages = bootstrap.live.pages.filter((page) => page.enabled).length;
 
   return (
-    <div className="page-grid">
-      <div className="grid-4">
-        <Stat
-          label="Maschine MK3"
-          value={hidOk ? "Connected" : "Not found"}
-          tone={hidOk ? "good" : "bad"}
-          detail={hidOk ? `${hardware.hid.length} HID collection(s)` : "Check USB and HID driver"}
-        />
-        <Stat
-          label="Displays"
-          value={displayOk ? "Available" : "Unavailable"}
-          tone={displayOk ? "good" : "warn"}
-          detail={displayOk ? "MI_05 on WinUSB" : "MI_05 needs WinUSB"}
-        />
-        <Stat
-          label="Ableton bridge"
-          value={ableton?.connected ? "Connected" : "Offline"}
-          tone={ableton?.connected ? "good" : "warn"}
-          detail={ableton?.error ?? `OSC ${ableton?.control_port ?? bootstrap.settings.ableton_control_port}`}
-        />
-        <Stat
-          label="Audio"
-          value={
-            !audioStatus.tap.listening
-              ? "Offline"
-              : audioStatus.tap.stale
-                ? "Waiting"
-                : "Live"
-          }
-          tone={
-            !audioStatus.tap.listening ? "bad" : audioStatus.tap.stale ? "warn" : "good"
-          }
-          detail={
-            audioStatus.tap.error ??
-            `Tap ${audioStatus.tap.port} / system ${audioStatus.system.listening ? "WDM" : "offline"}`
-          }
-        />
-      </div>
-
-      <div className="grid-2">
-        <Card
-          title="Session"
-          subtitle="Ableton transport and selected track"
-          actions={
-            <Button size="sm" variant="ghost" onClick={() => onNavigate("ableton")}>
-              Open controls
-            </Button>
-          }
-        >
-          {state ? (
-            <div className="vstack">
-              <div className="split">
-                <div>
-                  <div className="mono" style={{ color: "var(--muted)", fontSize: 12 }}>
-                    SELECTED TRACK
-                  </div>
-                  <div style={{ fontSize: 18, fontWeight: 600, marginTop: 3 }}>
-                    {selected?.name ?? "<none>"}
-                  </div>
-                </div>
-                <div className="pill-row">
-                  <Badge tone={state.playing ? "good" : "neutral"}>
-                    {state.playing ? "Playing" : "Stopped"}
-                  </Badge>
-                  {state.recording && <Badge tone="bad">Recording</Badge>}
-                  <Badge tone="accent">{state.tempo.toFixed(1)} BPM</Badge>
-                </div>
+    <div className="page-grid dashboard">
+      <div className="dashboard-grid">
+        <section className="panel-block session-panel">
+          <div className="block-head">
+            <div>
+              <span className="eyebrow">Session</span>
+              <h2 className="session-title">
+                {selected?.name ?? (state ? "No track selected" : "Ableton offline")}
+              </h2>
+            </div>
+            {state && (
+              <div className="session-meta">
+                <span className={state.playing ? "state-good" : "state-muted"}>
+                  {state.playing ? "Playing" : "Stopped"}
+                </span>
+                {state.recording && <span className="state-bad">Recording</span>}
+                <span className="mono">{state.tempo.toFixed(1)} BPM</span>
               </div>
-              <Meter
-                label="Volume"
-                value={selected?.volume ?? 0}
-                valueLabel={volumeLabel(selected?.volume ?? 0)}
-                tone="good"
-              />
-              <BipolarMeter label="Pan" value={selected?.pan ?? 0} />
+            )}
+          </div>
+
+          {state ? (
+            <>
+              <div className="session-meters">
+                <Meter
+                  label="Volume"
+                  value={selected?.volume ?? 0}
+                  valueLabel={volumeLabel(selected?.volume ?? 0)}
+                  tone="good"
+                />
+                <BipolarMeter label="Pan" value={selected?.pan ?? 0} />
+              </div>
               <div className="clip-grid" aria-label="Selected track clip slots">
-                {(selected?.clips ?? []).slice(0, 8).map((clip, index) => (
+                {(selected?.clips ?? []).slice(0, 16).map((clip, index) => (
                   <div
                     key={index}
                     className={`clip ${clip.has_clip ? "has" : ""} ${
@@ -144,208 +101,152 @@ export function Dashboard({
                   />
                 ))}
               </div>
-            </div>
-          ) : (
-            <div className="empty">Waiting for Ableton state from the Remote Script.</div>
-          )}
-        </Card>
-
-        <Card title="Surface" subtitle="Live surface or standalone MIDI bridge">
-          <div className="vstack">
-            <div className="list-row">
-              <div className="list-main">
-                <span className="list-title">
-                  {surfaceMode === "live" ? "Live surface" : "MIDI bridge"}
-                </span>
-                <span className="list-sub">
-                  {surfaceMode === "live"
-                    ? liveStatus.running
-                      ? `${liveStatus.page_name} ${liveStatus.page_position}/${liveStatus.page_count} / ${
-                          liveStatus.track_name ?? "no track"
-                        } / bank ${liveStatus.bank_start + 1}`
-                      : (liveStatus.error ?? "Stopped")
-                    : midiStatus.running
-                      ? `${midiStatus.profile || "MIDI profile"} / ${
-                          midiStatus.output_port ?? "no output"
-                        } / ${midiStatus.messages} messages`
-                      : (midiStatus.error ?? "Stopped")}
-                </span>
+              <div className="transport-row">
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={() => onCommand({ type: "play" })}
+                  disabled={state.playing}
+                >
+                  Play
+                </Button>
+                <Button
+                  size="sm"
+                  onClick={() => onCommand({ type: "stop" })}
+                  disabled={!state.playing}
+                >
+                  Stop
+                </Button>
+                <Button
+                  size="sm"
+                  variant={state.recording ? "danger" : "secondary"}
+                  onClick={() =>
+                    onCommand({ type: "record", enabled: !state.recording })
+                  }
+                >
+                  {state.recording ? "Stop recording" : "Record"}
+                </Button>
               </div>
-              <Badge
-                tone={
-                  surfaceMode === "live"
-                    ? liveStatus.running
-                      ? "good"
-                      : liveStatus.error
-                        ? "bad"
-                        : "warn"
-                    : midiStatus.running
-                      ? "good"
-                      : midiStatus.error
-                        ? "bad"
-                        : "warn"
-                }
-              >
-                {surfaceMode === "live"
-                  ? liveStatus.running
-                    ? "running"
-                    : "stopped"
-                  : midiStatus.running
-                    ? "running"
-                    : "stopped"}
-              </Badge>
+            </>
+          ) : (
+            <div className="inline-alert">
+              <span>The Ableton bridge is not connected.</span>
+              <button type="button" onClick={() => onNavigate("status")}>
+                Open Status
+              </button>
             </div>
-            <div className="hstack">
-              {surfaceMode === "live" ? (
-                <>
-                  <Button
-                    size="sm"
-                    variant={liveStatus.running ? "danger" : "primary"}
-                    onClick={liveStatus.running ? onStopLive : onStartLive}
-                  >
-                    {liveStatus.running ? "Stop surface" : "Start surface"}
-                  </Button>
-                  <Button size="sm" variant="ghost" onClick={() => onSetSurfaceMode("midi")}>
-                    MIDI bridge
-                  </Button>
-                </>
-              ) : (
-                <>
-                  <Button
-                    size="sm"
-                    variant={midiStatus.running ? "danger" : "primary"}
-                    onClick={midiStatus.running ? onStopMidi : onStartMidi}
-                  >
-                    {midiStatus.running ? "Stop MIDI" : "Start MIDI"}
-                  </Button>
-                  <Button size="sm" variant="ghost" onClick={() => onSetSurfaceMode("live")}>
-                    Live surface
-                  </Button>
-                </>
-              )}
+          )}
+        </section>
+
+        <section className="panel-block surface-panel">
+          <div className="block-head">
+            <div>
+              <span className="eyebrow">Surface</span>
+              <h2>{live ? "Live surface" : "MIDI bridge"}</h2>
             </div>
-            {surfaceMode === "live" ? (
-              <>
-                <SectionTitle
-                  title="Pages"
-                  detail={`${bootstrap.live.pages.filter((page) => page.enabled).length} enabled`}
-                />
-                {bootstrap.live.pages.map((page) => (
-                  <div className="list-row" key={page.id}>
-                    <div className="list-main">
-                      <span className="list-title">
-                        {page.name}{" "}
-                        {page.default && <span className="badge badge-accent">default</span>}
-                      </span>
-                      <span className="list-sub">
-                        {page.kind} / {page.enabled ? "enabled" : "disabled"}
-                      </span>
-                    </div>
-                  </div>
-                ))}
-                <div className="hstack">
-                  <Button size="sm" variant="ghost" onClick={() => onNavigate("live")}>
-                    Edit pages
-                  </Button>
-                  <Button size="sm" variant="ghost" onClick={() => onNavigate("display")}>
-                    Display settings
-                  </Button>
-                </div>
-              </>
-            ) : (
-              <>
-                <div className="notice">
-                  MIDI mode maps MK3 controls using the saved profile. Live pages and Ableton
-                  control are inactive while this mode is running.
-                </div>
-                <div className="hstack">
-                  <Button size="sm" variant="ghost" onClick={() => onNavigate("midi")}>
-                    Edit MIDI profile
-                  </Button>
-                  <Button size="sm" variant="ghost" onClick={() => onNavigate("display")}>
-                    Display settings
-                  </Button>
-                </div>
-              </>
+          </div>
+
+          <div className="segmented" aria-label="Surface mode">
+            <button
+              type="button"
+              className={live ? "active" : ""}
+              onClick={() => onSetSurfaceMode("live")}
+            >
+              Live
+            </button>
+            <button
+              type="button"
+              className={!live ? "active" : ""}
+              onClick={() => onSetSurfaceMode("midi")}
+            >
+              MIDI
+            </button>
+          </div>
+
+          <div className="surface-line">
+            <span
+              className={`status-dot ${surfaceRunning ? "status-good" : surfaceError ? "status-bad" : "status-warn"}`}
+              aria-hidden="true"
+            />
+            <span>{surfaceRunning ? "Running" : "Stopped"}</span>
+            {!surfaceRunning && surfaceError && (
+              <span className="surface-error">{surfaceError}</span>
             )}
           </div>
-        </Card>
-      </div>
 
-      <div className="grid-2">
-        <Card
-          title="Quick diagnostics"
-          subtitle="Hardware actions run against the connected MK3"
-          actions={
-            <Button size="sm" variant="ghost" onClick={onRefresh}>
-              Refresh
+          <p className="surface-detail">
+            {live
+              ? liveStatus.running
+                ? `${liveStatus.page_name} ${liveStatus.page_position}/${liveStatus.page_count} · ${
+                    liveStatus.track_name ?? "no track"
+                  } · bank ${liveStatus.bank_start + 1}`
+                : `${enabledPages} live pages configured`
+              : midiStatus.running
+                ? `${midiStatus.profile || "MIDI profile"} · ${
+                    midiStatus.output_port ?? "no output"
+                  } · ${midiStatus.messages} messages`
+                : "Standalone control mappings for the MK3"}
+          </p>
+
+          <div className="hstack">
+            <Button
+              size="sm"
+              variant={surfaceRunning ? "danger" : "primary"}
+              onClick={
+                live
+                  ? surfaceRunning
+                    ? onStopLive
+                    : onStartLive
+                  : surfaceRunning
+                    ? onStopMidi
+                    : onStartMidi
+              }
+            >
+              {surfaceRunning ? "Stop surface" : "Start surface"}
             </Button>
-          }
-        >
-          <div className="vstack">
-            <SectionTitle title="LEDs" detail="HID report 0x80 / 0x81" />
-            <div className="hstack">
-              <Button size="sm" variant="primary" onClick={() => onLedTest("all")}>
-                Light all
-              </Button>
-              <Button size="sm" onClick={() => onLedTest("off")}>
-                All off
-              </Button>
-            </div>
-            <SectionTitle title="Displays" detail="bulk interface 5" />
-            <div className="hstack">
-              <Button size="sm" variant="primary" onClick={() => onDisplayTest("amber")}>
-                Amber
-              </Button>
-              <Button size="sm" onClick={() => onDisplayTest("white")}>
-                White
-              </Button>
-              <Button size="sm" onClick={() => onDisplayTest("off")}>
-                Clear
-              </Button>
-            </div>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => onNavigate(live ? "live" : "midi")}
+            >
+              Configure
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => onNavigate("display")}>
+              Display
+            </Button>
           </div>
-        </Card>
-
-        <Card title="System" subtitle="Runtime and configuration">
-          <dl className="kv">
-            <dt>Version</dt>
-            <dd className="mono">{bootstrap.version}</dd>
-            <dt>Configuration</dt>
-            <dd className="path">{bootstrap.config_root}</dd>
-            <dt>MIDI ports</dt>
-            <dd>
-              {bootstrap.midi_ports.length > 0
-                ? bootstrap.midi_ports.join(", ")
-                : "No MIDI outputs found"}
-            </dd>
-            <dt>Display font</dt>
-            <dd>{bootstrap.settings.display_font}</dd>
-            <dt>Refresh</dt>
-            <dd>{bootstrap.settings.display_fps} fps</dd>
-          </dl>
-        </Card>
+        </section>
       </div>
 
-      {hardware.hid.length > 0 && (
-        <Card title="HID collection" subtitle="The control surface uses the vendor collection">
-          <div className="vstack">
-            {hardware.hid.map((device) => (
-              <div key={device.path} className="list-row">
-                <div className="list-main">
-                  <span className="list-title">{device.product ?? "MK3 HID"}</span>
-                  <span className="path">{device.path}</span>
-                  <span className="list-sub">
-                    interface {device.interface} · usage {device.usage_page.toString(16)}:
-                    {device.usage.toString(16)}
-                  </span>
-                </div>
-                <Badge tone="good">ready</Badge>
-              </div>
-            ))}
+      <section className="panel-block workspace-panel">
+        <div className="block-head">
+          <div>
+            <span className="eyebrow">Workspace</span>
+            <h2>Jump to</h2>
           </div>
-        </Card>
-      )}
+        </div>
+        <div className="workspace-grid">
+          {WORKSPACE_LINKS.map((link) => (
+            <button
+              type="button"
+              className="workspace-link"
+              key={link.page}
+              onClick={() => onNavigate(link.page)}
+            >
+              <span>{link.label}</span>
+              <small>{link.detail}</small>
+            </button>
+          ))}
+        </div>
+      </section>
+
+      <p className="page-note">
+        Connection details, USB interfaces and hardware tests are on{" "}
+        <button type="button" onClick={() => onNavigate("status")}>
+          Status
+        </button>
+        .
+      </p>
     </div>
   );
 }

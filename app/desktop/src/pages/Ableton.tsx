@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import type { AbletonCommand, AbletonSnapshot } from "../types";
-import { Badge, Button, Card, Empty, Meter, SectionTitle } from "../components";
+import { Button, Card, Empty, Meter, SectionTitle } from "../components";
 import { volumeLabel, volumeReadout } from "../volume";
 
 export function Ableton({
@@ -47,12 +47,12 @@ export function Ableton({
     <div className="page-grid">
       <Card
         title="Ableton Remote Script"
-        subtitle={`OSC control ${ableton.control_port} · feedback ${ableton.feedback_port}`}
+        subtitle="Live control and session state"
         actions={
           <>
-            <Badge tone={ableton.connected ? "good" : "bad"}>
-              {ableton.connected ? "connected" : "offline"}
-            </Badge>
+            <span className={ableton.connected ? "state-good" : "state-bad"}>
+              {ableton.connected ? "Connected" : "Offline"}
+            </span>
             <Button size="sm" onClick={onRefresh}>
               Refresh
             </Button>
@@ -86,11 +86,20 @@ export function Ableton({
               >
                 {state.recording ? "Stop recording" : "Record"}
               </Button>
-              <Badge tone={state.playing ? "good" : "neutral"}>
-                {state.playing ? "playing" : "stopped"}
-              </Badge>
-              {state.recording && <Badge tone="bad">recording</Badge>}
-              <Badge tone="accent">{state.tempo.toFixed(2)} BPM</Badge>
+              <div className="transport-readout">
+                <span className={state.playing ? "state-good" : "state-muted"}>
+                  {state.playing ? "Playing" : "Stopped"}
+                </span>
+                {state.recording && <span className="state-bad">Recording</span>}
+                <span>{state.tempo.toFixed(2)} BPM</span>
+              </div>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => onCommand({ type: "launch_scene", scene: 0 })}
+              >
+                Scene 1
+              </Button>
             </div>
             <div className="hstack">
               <label className="field" style={{ maxWidth: 180 }}>
@@ -309,21 +318,6 @@ export function Ableton({
         </div>
       )}
 
-      {state && (
-        <Card title="Scenes" subtitle="Launch a scene from the selected track context">
-          <div className="hstack">
-            <Button
-              size="sm"
-              onClick={() => onCommand({ type: "launch_scene", scene: 0 })}
-            >
-              Launch scene 1
-            </Button>
-            <Button size="sm" variant="ghost" onClick={onRefresh}>
-              Request state refresh
-            </Button>
-          </div>
-        </Card>
-      )}
     </div>
   );
 }
