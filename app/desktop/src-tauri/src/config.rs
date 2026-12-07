@@ -60,7 +60,7 @@ impl Default for AppSettings {
             audio_tap_port: 57130,
             ableton_control_port: 57131,
             ableton_feedback_port: 57132,
-            display_fps: 15,
+            display_fps: 30,
             display_font: "IBM Plex Mono (embedded)".to_string(),
             midi_output_port: "Maschine MK3 Ctrl MIDI".to_string(),
             scale_pads: true,
@@ -118,5 +118,15 @@ where
         let value = default();
         save_json(path, &value)?;
         Ok(value)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_display_fps_is_thirty() {
+        assert_eq!(AppSettings::default().display_fps, 30);
     }
 }

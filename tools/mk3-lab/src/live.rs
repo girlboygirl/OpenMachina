@@ -23,7 +23,7 @@ pub struct Args {
     #[arg(long)]
     pub no_display: bool,
     /// Display refresh rate.
-    #[arg(long, default_value_t = 15)]
+    #[arg(long, default_value_t = 30)]
     pub fps: u32,
     /// Live layout JSON; defaults to `%APPDATA%\OpenMachina\live.json` when present.
     #[arg(long)]

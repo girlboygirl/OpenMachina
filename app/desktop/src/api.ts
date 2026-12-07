@@ -25,7 +25,7 @@ const mockSettings: AppSettings = {
   audio_tap_port: 57130,
   ableton_control_port: 57131,
   ableton_feedback_port: 57132,
-  display_fps: 15,
+  display_fps: 30,
   display_font: "IBM Plex Mono (embedded)",
   midi_output_port: "Maschine MK3 Ctrl MIDI",
   scale_pads: true,

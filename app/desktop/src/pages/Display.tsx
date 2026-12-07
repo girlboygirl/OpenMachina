@@ -42,7 +42,7 @@ export function Display({
       >
         <div className="grid-2">
           <div className="vstack">
-            <Field label="Encoded refresh rate" hint="The live engine defaults to 15 fps.">
+            <Field label="Encoded refresh rate" hint="The live engine defaults to 30 fps.">
               <input
                 type="number"
                 min={1}
