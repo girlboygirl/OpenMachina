@@ -48,8 +48,16 @@ export function volumeLabel(value: number): string {
   if (db <= -69.5) {
     return "-inf dB";
   }
-  if (Math.abs(db) < 0.005) {
-    return "0.00 dB";
+  if (Math.abs(db) < 0.05) {
+    return "0.0 dB";
   }
-  return `${db > 0 ? "+" : ""}${db.toFixed(2)} dB`;
+  return `${db > 0 ? "+" : ""}${db.toFixed(1)} dB`;
+}
+
+export function volumeReadout(value: number): string {
+  const label = volumeLabel(value);
+  if (label === "-inf dB") {
+    return " -inf dB";
+  }
+  return `${label.slice(0, -3).padStart(5)} dB`;
 }

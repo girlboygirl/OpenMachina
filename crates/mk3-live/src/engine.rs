@@ -1507,20 +1507,16 @@ fn volume_db(value: f64) -> f64 {
 
 fn volume_label(value: f64) -> String {
     if value <= 0.0 {
-        return "-inf dB".to_string();
+        return " -inf dB".to_string();
     }
     let db = volume_db(value);
     if db <= -69.5 {
-        return "-inf dB".to_string();
+        return " -inf dB".to_string();
     }
-    if db.abs() < 0.005 {
-        return "0.00 dB".to_string();
+    if db.abs() < 0.05 {
+        return "  0.0 dB".to_string();
     }
-    if db > 0.0 {
-        format!("+{db:.2} dB")
-    } else {
-        format!("{db:.2} dB")
-    }
+    format!("{db:+5.1} dB")
 }
 
 fn truncate(value: &str, max: usize) -> String {
@@ -1695,11 +1691,22 @@ mod tests {
 
     #[test]
     fn volume_labels_follow_live_fader() {
-        assert_eq!(volume_label(0.0), "-inf dB");
-        assert_eq!(volume_label(0.85), "0.00 dB");
-        assert_eq!(volume_label(0.7), "-6.00 dB");
-        assert_eq!(volume_label(0.55), "-12.00 dB");
-        assert_eq!(volume_label(1.0), "+6.00 dB");
+        assert_eq!(volume_label(0.0), " -inf dB");
+        assert_eq!(volume_label(0.85), "  0.0 dB");
+        assert_eq!(volume_label(0.7), " -6.0 dB");
+        assert_eq!(volume_label(0.55), "-12.0 dB");
+        assert_eq!(volume_label(1.0), " +6.0 dB");
+        for value in [0.0, 0.55, 0.7, 0.85, 1.0] {
+            let label = volume_label(value);
+            assert_eq!(label.chars().count(), 8);
+            assert_eq!(&label[5..], " dB");
+            if value > 0.0 {
+                assert_eq!(
+                    label.chars().position(|character| character == '.'),
+                    Some(3)
+                );
+            }
+        }
     }
 
     #[test]
@@ -1734,7 +1741,7 @@ mod tests {
             focus: 0,
         };
         let cells = build_cells(&state, &view, &live);
-        assert_eq!(cells[0].value, "-6.00 dB");
+        assert_eq!(cells[0].value, " -6.0 dB");
     }
 
     #[test]

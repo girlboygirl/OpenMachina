@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { AbletonCommand, AbletonSnapshot } from "../types";
 import { Badge, Button, Card, Empty, Meter, SectionTitle } from "../components";
-import { volumeLabel } from "../volume";
+import { volumeLabel, volumeReadout } from "../volume";
 
 export function Ableton({
   ableton,
@@ -128,7 +128,9 @@ export function Ableton({
                     >
                       <span className="list-title">{track.name}</span>
                       <span className="list-sub">
-                        vol {volumeLabel(track.volume)} · pan {track.pan.toFixed(2)}
+                        vol{" "}
+                        <span className="volume-readout">{volumeReadout(track.volume)}</span> · pan{" "}
+                        {track.pan.toFixed(2)}
                         {track.mute ? " · muted" : ""}
                         {track.solo ? " · solo" : ""}
                       </span>

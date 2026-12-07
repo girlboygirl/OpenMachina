@@ -710,6 +710,11 @@ input[type="range"] {
   font-size: 12px;
 }
 
+.volume-readout {
+  white-space: pre;
+  font-variant-numeric: tabular-nums;
+}
+
 .hstack {
   display: flex;
   gap: 10px;
