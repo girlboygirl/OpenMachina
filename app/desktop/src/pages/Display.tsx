@@ -170,8 +170,9 @@ export function Display({
           </Field>
         </div>
         <p className="field-hint">
-          The MK3 maps these to the nearest entry in its indexed LED palette.
-          Saving restarts the live surface.
+          The MK3 exposes 18 fixed hues at four brightness levels. Colours are
+          matched by hue first so pale greens stay green rather than snapping
+          to warm yellow. Saving restarts the live surface.
         </p>
         <div className="led-swatches" aria-label="LED colour preview">
           {[

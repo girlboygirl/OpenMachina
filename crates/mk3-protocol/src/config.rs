@@ -68,14 +68,32 @@ impl ControllerConfig {
     }
 
     /// Find the closest palette entry for an RGB colour.
+    ///
+    /// The indexed LEDs expose 18 hues at four brightness levels. Match in HSV
+    /// with hue weighted most strongly so pale greens do not snap to the warm
+    /// yellow entries of the palette.
     pub fn nearest_palette_index(&self, color: ColorRgb) -> u8 {
+        let target = rgb_to_hsv(color);
+        let target_gray = target.1 < 0.12 || target.2 < 0.06;
         let mut best = 0usize;
-        let mut best_error = u32::MAX;
+        let mut best_error = f32::MAX;
         for (idx, entry) in self.indexed_led_mapping.iter().enumerate() {
-            let dr = i32::from(color.red) - i32::from(entry.red);
-            let dg = i32::from(color.green) - i32::from(entry.green);
-            let db = i32::from(color.blue) - i32::from(entry.blue);
-            let error = (dr * dr + dg * dg + db * db) as u32;
+            let candidate = rgb_to_hsv(*entry);
+            let candidate_gray = candidate.1 < 0.12;
+            let error = if target_gray {
+                if !candidate_gray {
+                    continue;
+                }
+                (candidate.2 - target.2).abs()
+            } else {
+                if candidate_gray {
+                    continue;
+                }
+                let hue = hue_distance(target.0, candidate.0) / 180.0;
+                let saturation = (target.1 - candidate.1).abs();
+                let value = (target.2 - candidate.2).abs();
+                hue * 4.0 + saturation + value
+            };
             if error < best_error {
                 best = idx;
                 best_error = error;
@@ -83,6 +101,31 @@ impl ControllerConfig {
         }
         best as u8
     }
+}
+
+fn rgb_to_hsv(color: ColorRgb) -> (f32, f32, f32) {
+    let red = f32::from(color.red) / 255.0;
+    let green = f32::from(color.green) / 255.0;
+    let blue = f32::from(color.blue) / 255.0;
+    let max = red.max(green).max(blue);
+    let min = red.min(green).min(blue);
+    let delta = max - min;
+    let hue = if delta <= 1.0e-6 {
+        0.0
+    } else if max == red {
+        60.0 * ((green - blue) / delta).rem_euclid(6.0)
+    } else if max == green {
+        60.0 * ((blue - red) / delta + 2.0)
+    } else {
+        60.0 * ((red - green) / delta + 4.0)
+    };
+    let saturation = if max <= 1.0e-6 { 0.0 } else { delta / max };
+    (hue.rem_euclid(360.0), saturation, max)
+}
+
+fn hue_distance(left: f32, right: f32) -> f32 {
+    let difference = (left - right).abs() % 360.0;
+    difference.min(360.0 - difference)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -288,5 +331,24 @@ mod tests {
         let white = config.nearest_palette_index(ColorRgb::WHITE);
         assert!(red > 0);
         assert!(white > red);
+    }
+
+    #[test]
+    fn palette_matching_keeps_greens_green() {
+        let config = ControllerConfig::load_embedded().unwrap();
+        assert_eq!(config.nearest_palette_index(ColorRgb::new(0, 255, 0)), 30);
+        assert_eq!(config.nearest_palette_index(ColorRgb::new(0, 40, 0)), 28);
+        assert_eq!(config.nearest_palette_index(ColorRgb::WHITE), 70);
+        for color in [
+            ColorRgb::new(123, 207, 155),
+            ColorRgb::new(128, 255, 128),
+            ColorRgb::new(180, 255, 180),
+        ] {
+            let index = config.nearest_palette_index(color);
+            assert!(
+                (24..=35).contains(&index) || index == 70,
+                "pale green mapped to palette index {index}"
+            );
+        }
     }
 }

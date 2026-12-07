@@ -63,9 +63,13 @@ exercised by `mk3-lab leds --mode walk`.
 ### Output `0x81`
 
 41 bytes: 25 touch-strip palette indices followed by 16 pad palette indices.
-The palette has 72 entries in the current map. The node implementation uses a
-42-byte packet including the report id; `hidapi`/Windows accepted a 42-byte write
-and reported 63 bytes written, so the lab logs the actual write result.
+The palette has 72 entries in the current map: 18 hues (including off and
+white) at four brightness levels each. The wire value is therefore a palette
+index, not arbitrary RGB; colour matching should prioritise hue so desaturated
+greens do not snap to the warm-yellow palette entries. The node implementation
+uses a 42-byte packet including the report id; `hidapi`/Windows accepted a
+42-byte write and reported 63 bytes written, so the lab logs the actual write
+result.
 
 ## Display formats
 
