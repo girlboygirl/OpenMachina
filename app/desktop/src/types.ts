@@ -25,6 +25,11 @@ export interface AppSettings {
   ableton_feedback_port: number;
   display_fps: number;
   display_font: string;
+  group_active_color: string;
+  group_inactive_color: string;
+  pad_playing_color: string;
+  pad_recording_color: string;
+  pad_loaded_color: string;
   midi_output_port: string;
   scale_pads: boolean;
   surface_mode: SurfaceMode;

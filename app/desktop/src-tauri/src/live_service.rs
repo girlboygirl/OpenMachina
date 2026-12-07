@@ -84,6 +84,15 @@ impl LiveService {
                 return Self { stop, handle: None };
             }
         };
+        let led_colors = match crate::config::led_colors(settings) {
+            Ok(colors) => colors,
+            Err(error) => {
+                let mut snapshot = LiveSnapshot::stopped();
+                snapshot.error = Some(format!("invalid LED colour: {error:#}"));
+                publish(&app, &status, snapshot);
+                return Self { stop, handle: None };
+            }
+        };
 
         let handle = thread::Builder::new()
             .name("openmachina-live".to_string())
@@ -119,6 +128,7 @@ impl LiveService {
                         stop: thread_stop.clone(),
                         max_duration: None,
                         audio_state: Some(audio_status.clone()),
+                        led_colors,
                         on_status: Some(sink.clone()),
                     };
                     match mk3_live::run(bridge.clone(), live.clone(), options) {

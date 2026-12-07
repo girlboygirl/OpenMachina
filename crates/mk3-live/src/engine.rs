@@ -48,8 +48,8 @@ const STATUS_INTERVAL: Duration = Duration::from_millis(500);
 // Metering screens render at 60 fps now that track meters arrive at ~60 Hz.
 const METER_FPS: u32 = 60;
 const ENCODER_CELLS: usize = 8;
-const PAGE_LED_DIM: u8 = 3;
-const NAV_LED_DIM: u8 = 2;
+const PAGE_LED_DIM: u8 = 4;
+const NAV_LED_DIM: u8 = 4;
 const SELECTION_HOLD: Duration = Duration::from_millis(500);
 
 /// Live mixer-volume fader positions for -70 dB through +6 dB in 1 dB steps.
@@ -66,6 +66,28 @@ const VOLUME_FADER_STEPS: [f32; 77] = [
     0.900000, 0.925000, 0.950000, 0.975000, 1.000000,
 ];
 
+/// Colours used for the addressed group buttons and clip pads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LedColors {
+    pub group_active: ColorRgb,
+    pub group_inactive: ColorRgb,
+    pub pad_playing: ColorRgb,
+    pub pad_recording: ColorRgb,
+    pub pad_loaded: ColorRgb,
+}
+
+impl Default for LedColors {
+    fn default() -> Self {
+        Self {
+            group_active: ColorRgb::new(0, 255, 0),
+            group_inactive: ColorRgb::new(0, 40, 0),
+            pad_playing: ColorRgb::new(palette::GOOD.0, palette::GOOD.1, palette::GOOD.2),
+            pad_recording: ColorRgb::new(palette::BAD.0, palette::BAD.1, palette::BAD.2),
+            pad_loaded: ColorRgb::new(palette::ACCENT.0, palette::ACCENT.1, palette::ACCENT.2),
+        }
+    }
+}
+
 /// Options for one live-surface run.
 #[derive(Clone)]
 pub struct RunOptions {
@@ -75,6 +97,7 @@ pub struct RunOptions {
     pub stop: Arc<std::sync::atomic::AtomicBool>,
     pub max_duration: Option<Duration>,
     pub audio_state: Option<Arc<Mutex<AudioState>>>,
+    pub led_colors: LedColors,
     pub on_status: Option<LiveStatusSink>,
 }
 
@@ -87,6 +110,7 @@ impl Default for RunOptions {
             stop: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             max_duration: None,
             audio_state: None,
+            led_colors: LedColors::default(),
             on_status: None,
         }
     }
@@ -392,7 +416,15 @@ pub fn run(bridge: Arc<dyn AbletonBridge>, live: LiveConfig, options: RunOptions
                 }
             }
             if leds_ok
-                && let Err(error) = update_leds(&hid, &config, &state, have_state, &view, &live)
+                && let Err(error) = update_leds(
+                    &hid,
+                    &config,
+                    &state,
+                    have_state,
+                    &view,
+                    &live,
+                    options.led_colors,
+                )
             {
                 last_error = Some(format!("LED update failed: {error:#}"));
                 leds_ok = false;
@@ -423,6 +455,7 @@ pub fn run(bridge: Arc<dyn AbletonBridge>, live: LiveConfig, options: RunOptions
         false,
         &ViewState::new(&live),
         &live,
+        options.led_colors,
     );
     if let Some(sink) = &options.on_status {
         let mut snapshot = LiveSnapshot::stopped();
@@ -846,25 +879,14 @@ fn update_leds(
     have_state: bool,
     view: &ViewState,
     live: &LiveConfig,
+    led_colors: LedColors,
 ) -> Result<()> {
-    let buttons = build_button_leds(config, state, have_state, view, live)?;
+    let buttons = build_button_leds(config, state, have_state, view, live, led_colors)?;
     hid.set_button_leds(&buttons)?;
 
-    let red = config.nearest_palette_index(ColorRgb::new(
-        palette::BAD.0,
-        palette::BAD.1,
-        palette::BAD.2,
-    ));
-    let amber = config.nearest_palette_index(ColorRgb::new(
-        palette::ACCENT.0,
-        palette::ACCENT.1,
-        palette::ACCENT.2,
-    ));
-    let green = config.nearest_palette_index(ColorRgb::new(
-        palette::GOOD.0,
-        palette::GOOD.1,
-        palette::GOOD.2,
-    ));
+    let red = config.nearest_palette_index(led_colors.pad_recording);
+    let amber = config.nearest_palette_index(led_colors.pad_loaded);
+    let green = config.nearest_palette_index(led_colors.pad_playing);
 
     let mut pads = [0u8; mk3_protocol::PAD_COUNT];
     if have_state && let Some(track) = state.selected_track() {
@@ -890,13 +912,10 @@ fn build_button_leds(
     have_state: bool,
     view: &ViewState,
     live: &LiveConfig,
+    led_colors: LedColors,
 ) -> Result<[u8; mk3_protocol::BUTTON_LED_SLOTS]> {
-    let green = config.nearest_palette_index(ColorRgb::new(
-        palette::GOOD.0,
-        palette::GOOD.1,
-        palette::GOOD.2,
-    ));
-    let green_dim = config.nearest_palette_index(ColorRgb::new(0, 40, 0));
+    let green = config.nearest_palette_index(led_colors.group_active);
+    let green_dim = config.nearest_palette_index(led_colors.group_inactive);
     let mut buttons = blank_button_leds();
 
     // Page buttons stay dimly visible while another page is active.
@@ -978,13 +997,25 @@ fn build_button_leds(
         &mut buttons,
         config,
         "arrowLeft",
-        if can_move_left { NAV_LED_DIM } else { 0 },
+        if !have_state {
+            0
+        } else if can_move_left {
+            63
+        } else {
+            PAGE_LED_DIM
+        },
     )?;
     set_named_button_led(
         &mut buttons,
         config,
         "arrowRight",
-        if can_move_right { NAV_LED_DIM } else { 0 },
+        if !have_state {
+            0
+        } else if can_move_right {
+            63
+        } else {
+            PAGE_LED_DIM
+        },
     )?;
 
     set_named_button_led(
@@ -1977,7 +2008,8 @@ mod tests {
             ..AbletonState::default()
         };
 
-        let buttons = build_button_leds(&config, &state, true, &view, &live).unwrap();
+        let buttons =
+            build_button_leds(&config, &state, true, &view, &live, LedColors::default()).unwrap();
         assert_eq!(buttons[0], 63); // Channel page active
         assert_eq!(buttons[1], PAGE_LED_DIM); // Plugin available
         assert_eq!(buttons[3], PAGE_LED_DIM); // Mixer available
@@ -1987,19 +2019,15 @@ mod tests {
         assert_eq!(led_value(&buttons, &config, "muteChoke"), 63);
         assert_eq!(led_value(&buttons, &config, "solo"), PAGE_LED_DIM);
         assert_eq!(led_value(&buttons, &config, "scene"), PAGE_LED_DIM);
-        assert_eq!(led_value(&buttons, &config, "arrowLeft"), NAV_LED_DIM);
-        assert_eq!(led_value(&buttons, &config, "arrowRight"), NAV_LED_DIM);
+        assert_eq!(led_value(&buttons, &config, "arrowLeft"), 63);
+        assert_eq!(led_value(&buttons, &config, "arrowRight"), 63);
 
         let selected_group = led_value(&buttons, &config, "g2");
         let available_group = led_value(&buttons, &config, "g1");
         let unavailable_group = led_value(&buttons, &config, "g4");
         assert_eq!(
             selected_group,
-            config.nearest_palette_index(ColorRgb::new(
-                palette::GOOD.0,
-                palette::GOOD.1,
-                palette::GOOD.2,
-            ))
+            config.nearest_palette_index(ColorRgb::new(0, 255, 0))
         );
         assert_eq!(
             available_group,
@@ -2034,21 +2062,49 @@ mod tests {
             ..AbletonState::default()
         };
 
-        let buttons = build_button_leds(&config, &state, true, &view, &live).unwrap();
+        let buttons =
+            build_button_leds(&config, &state, true, &view, &live, LedColors::default()).unwrap();
         assert_eq!(
             led_value(&buttons, &config, "g1"),
-            config.nearest_palette_index(ColorRgb::new(
-                palette::GOOD.0,
-                palette::GOOD.1,
-                palette::GOOD.2,
-            ))
+            config.nearest_palette_index(ColorRgb::new(0, 255, 0))
         );
         assert_eq!(led_value(&buttons, &config, "g3"), 0);
-        assert_eq!(led_value(&buttons, &config, "arrowLeft"), NAV_LED_DIM);
-        assert_eq!(led_value(&buttons, &config, "arrowRight"), 0);
+        assert_eq!(led_value(&buttons, &config, "arrowLeft"), 63);
+        assert_eq!(led_value(&buttons, &config, "arrowRight"), PAGE_LED_DIM);
         assert_eq!(led_value(&buttons, &config, "d1"), 0);
         assert_eq!(led_value(&buttons, &config, "d2"), NAV_LED_DIM);
         assert_eq!(led_value(&buttons, &config, "d8"), NAV_LED_DIM);
+    }
+
+    #[test]
+    fn group_button_colors_are_configurable() {
+        let config = ControllerConfig::load_embedded().unwrap();
+        let live = LiveConfig::default();
+        let mut view = ViewState::new(&live);
+        view.page = LivePageKind::Channel;
+        let state = AbletonState {
+            selected_track: 0,
+            tracks: vec![
+                mk3_ableton::TrackState::default(),
+                mk3_ableton::TrackState::default(),
+            ],
+            ..AbletonState::default()
+        };
+        let colors = LedColors {
+            group_active: ColorRgb::new(255, 0, 0),
+            group_inactive: ColorRgb::new(0, 0, 255),
+            ..LedColors::default()
+        };
+
+        let buttons = build_button_leds(&config, &state, true, &view, &live, colors).unwrap();
+        assert_eq!(
+            led_value(&buttons, &config, "g1"),
+            config.nearest_palette_index(ColorRgb::new(255, 0, 0))
+        );
+        assert_eq!(
+            led_value(&buttons, &config, "g2"),
+            config.nearest_palette_index(ColorRgb::new(0, 0, 255))
+        );
     }
 
     #[test]
@@ -2056,8 +2112,15 @@ mod tests {
         let config = ControllerConfig::load_embedded().unwrap();
         let live = LiveConfig::default();
         let view = ViewState::new(&live);
-        let buttons =
-            build_button_leds(&config, &AbletonState::default(), false, &view, &live).unwrap();
+        let buttons = build_button_leds(
+            &config,
+            &AbletonState::default(),
+            false,
+            &view,
+            &live,
+            LedColors::default(),
+        )
+        .unwrap();
         assert!(buttons.iter().all(|value| *value == 0));
     }
 

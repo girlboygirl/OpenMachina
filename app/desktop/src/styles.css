@@ -715,6 +715,28 @@ input[type="range"] {
   font-variant-numeric: tabular-nums;
 }
 
+.led-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.led-swatch {
+  display: grid;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--dim);
+}
+
+.led-swatch > span {
+  width: 88px;
+  height: 30px;
+  border: 1px solid var(--line-soft);
+  border-radius: 7px;
+  box-shadow: inset 0 0 14px rgb(0 0 0 / 0.35);
+}
+
 .hstack {
   display: flex;
   gap: 10px;

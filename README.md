@@ -73,7 +73,8 @@ validation still requires the hardware session.
 - Ableton-driven LED feedback is confirmed on hardware: Play, Record, selected
   group and page navigation LEDs follow the Live state, pads reflect clip
   states, and every live-surface control that is available on the current page
-  or track is dimly backlit so the active controls stand out.
+  or track is dimly backlit so the active controls stand out. Active/available
+  group and pad colours are editable from the shell's Display page.
 - See [`docs/ableton-remote.md`](docs/ableton-remote.md).
 - Direct WASAPI loopback of the MK3 while Live owns ASIO is unavailable.
   FlexASIO was validated as an optional fallback but its global test config

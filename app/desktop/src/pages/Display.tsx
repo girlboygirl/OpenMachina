@@ -94,6 +94,101 @@ export function Display({
         </div>
       </Card>
 
+      <Card
+        title="LED colours"
+        subtitle="Group selection and clip pad feedback"
+        actions={
+          dirty ? (
+            <Button
+              variant="primary"
+              onClick={() => {
+                onSave(draft);
+                setDirty(false);
+              }}
+            >
+              Save LED colours
+            </Button>
+          ) : undefined
+        }
+      >
+        <div className="grid-2">
+          <Field
+            label="Active group button"
+            hint="Colour of the currently selected group/track button."
+          >
+            <input
+              type="color"
+              value={draft.group_active_color}
+              onChange={(event) => {
+                setDraft({ ...draft, group_active_color: event.target.value });
+                setDirty(true);
+              }}
+            />
+          </Field>
+          <Field
+            label="Available group button"
+            hint="Dim colour for tracks that can be selected."
+          >
+            <input
+              type="color"
+              value={draft.group_inactive_color}
+              onChange={(event) => {
+                setDraft({ ...draft, group_inactive_color: event.target.value });
+                setDirty(true);
+              }}
+            />
+          </Field>
+          <Field label="Pad playing" hint="Clip is playing.">
+            <input
+              type="color"
+              value={draft.pad_playing_color}
+              onChange={(event) => {
+                setDraft({ ...draft, pad_playing_color: event.target.value });
+                setDirty(true);
+              }}
+            />
+          </Field>
+          <Field label="Pad recording" hint="Clip is recording.">
+            <input
+              type="color"
+              value={draft.pad_recording_color}
+              onChange={(event) => {
+                setDraft({ ...draft, pad_recording_color: event.target.value });
+                setDirty(true);
+              }}
+            />
+          </Field>
+          <Field label="Pad loaded" hint="Clip exists but is not playing.">
+            <input
+              type="color"
+              value={draft.pad_loaded_color}
+              onChange={(event) => {
+                setDraft({ ...draft, pad_loaded_color: event.target.value });
+                setDirty(true);
+              }}
+            />
+          </Field>
+        </div>
+        <p className="field-hint">
+          The MK3 maps these to the nearest entry in its indexed LED palette.
+          Saving restarts the live surface.
+        </p>
+        <div className="led-swatches" aria-label="LED colour preview">
+          {[
+            ["Group active", draft.group_active_color],
+            ["Group available", draft.group_inactive_color],
+            ["Pad playing", draft.pad_playing_color],
+            ["Pad recording", draft.pad_recording_color],
+            ["Pad loaded", draft.pad_loaded_color],
+          ].map(([label, color]) => (
+            <div className="led-swatch" key={label}>
+              <span style={{ background: color }} />
+              <small>{label}</small>
+            </div>
+          ))}
+        </div>
+      </Card>
+
       <Card title="Encoder strip preview" subtitle="Four labels per screen, as on the MK3">
         <div className="encoder-preview">
           {[

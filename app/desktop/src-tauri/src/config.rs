@@ -1,9 +1,10 @@
 use std::fs;
 use std::path::PathBuf;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use mk3_config::Profile;
-use mk3_live::LiveConfig;
+use mk3_live::{LedColors, LiveConfig};
+use mk3_protocol::ColorRgb;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone)]
@@ -46,6 +47,16 @@ pub struct AppSettings {
     pub ableton_feedback_port: u16,
     pub display_fps: u32,
     pub display_font: String,
+    #[serde(default = "default_group_active_color")]
+    pub group_active_color: String,
+    #[serde(default = "default_group_inactive_color")]
+    pub group_inactive_color: String,
+    #[serde(default = "default_pad_playing_color")]
+    pub pad_playing_color: String,
+    #[serde(default = "default_pad_recording_color")]
+    pub pad_recording_color: String,
+    #[serde(default = "default_pad_loaded_color")]
+    pub pad_loaded_color: String,
     pub midi_output_port: String,
     pub scale_pads: bool,
     pub surface_mode: SurfaceMode,
@@ -62,6 +73,11 @@ impl Default for AppSettings {
             ableton_feedback_port: 57132,
             display_fps: 30,
             display_font: "IBM Plex Mono (embedded)".to_string(),
+            group_active_color: default_group_active_color(),
+            group_inactive_color: default_group_inactive_color(),
+            pad_playing_color: default_pad_playing_color(),
+            pad_recording_color: default_pad_recording_color(),
+            pad_loaded_color: default_pad_loaded_color(),
             midi_output_port: "Maschine MK3 Ctrl MIDI".to_string(),
             scale_pads: true,
             surface_mode: SurfaceMode::Live,
@@ -70,6 +86,52 @@ impl Default for AppSettings {
             ableton_auto_connect: true,
         }
     }
+}
+
+fn default_group_active_color() -> String {
+    "#00ff00".to_string()
+}
+
+fn default_group_inactive_color() -> String {
+    "#002800".to_string()
+}
+
+fn default_pad_playing_color() -> String {
+    "#7bcf9b".to_string()
+}
+
+fn default_pad_recording_color() -> String {
+    "#e67882".to_string()
+}
+
+fn default_pad_loaded_color() -> String {
+    "#e6a15b".to_string()
+}
+
+pub fn parse_hex_color(value: &str) -> Result<ColorRgb> {
+    let hex = value.trim().trim_start_matches('#');
+    if hex.len() != 6 || !hex.is_ascii() {
+        bail!("colour must be a #rrggbb value");
+    }
+    let red = u8::from_str_radix(&hex[0..2], 16).context("invalid red channel")?;
+    let green = u8::from_str_radix(&hex[2..4], 16).context("invalid green channel")?;
+    let blue = u8::from_str_radix(&hex[4..6], 16).context("invalid blue channel")?;
+    Ok(ColorRgb::new(red, green, blue))
+}
+
+pub fn led_colors(settings: &AppSettings) -> Result<LedColors> {
+    Ok(LedColors {
+        group_active: parse_hex_color(&settings.group_active_color)
+            .context("invalid active group colour")?,
+        group_inactive: parse_hex_color(&settings.group_inactive_color)
+            .context("invalid inactive group colour")?,
+        pad_playing: parse_hex_color(&settings.pad_playing_color)
+            .context("invalid playing pad colour")?,
+        pad_recording: parse_hex_color(&settings.pad_recording_color)
+            .context("invalid recording pad colour")?,
+        pad_loaded: parse_hex_color(&settings.pad_loaded_color)
+            .context("invalid loaded pad colour")?,
+    })
 }
 
 pub fn load_settings(paths: &AppPaths) -> Result<AppSettings> {
@@ -128,5 +190,23 @@ mod tests {
     #[test]
     fn default_display_fps_is_thirty() {
         assert_eq!(AppSettings::default().display_fps, 30);
+    }
+
+    #[test]
+    fn default_led_colors_parse() {
+        let colors = led_colors(&AppSettings::default()).unwrap();
+        assert_eq!(colors.group_active, ColorRgb::new(0, 255, 0));
+        assert_eq!(colors.group_inactive, ColorRgb::new(0, 40, 0));
+    }
+
+    #[test]
+    fn parses_and_rejects_hex_colors() {
+        assert_eq!(
+            parse_hex_color("#7BCF9B").unwrap(),
+            ColorRgb::new(123, 207, 155)
+        );
+        assert!(parse_hex_color("7bcF9b").is_ok());
+        assert!(parse_hex_color("not-a-colour").is_err());
+        assert!(parse_hex_color("#12345").is_err());
     }
 }

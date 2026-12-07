@@ -103,6 +103,7 @@ pub fn save_settings(
     if settings.ableton_control_port == settings.ableton_feedback_port {
         return Err("Ableton control and feedback ports must differ".to_string());
     }
+    config::led_colors(&settings).map_err(text)?;
     let previous = state
         .settings
         .lock()
@@ -124,6 +125,11 @@ pub fn save_settings(
     } else {
         if previous.display_fps != settings.display_fps
             || previous.display_font != settings.display_font
+            || previous.group_active_color != settings.group_active_color
+            || previous.group_inactive_color != settings.group_inactive_color
+            || previous.pad_playing_color != settings.pad_playing_color
+            || previous.pad_recording_color != settings.pad_recording_color
+            || previous.pad_loaded_color != settings.pad_loaded_color
         {
             state.restart_live(&app).map_err(text)?;
         }
