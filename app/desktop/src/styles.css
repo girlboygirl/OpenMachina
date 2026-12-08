@@ -415,6 +415,7 @@ input[type="range"] {
   gap: 18px;
   cursor: pointer;
   padding: 2px 0;
+  position: relative;
 }
 
 .toggle input {
@@ -458,6 +459,87 @@ input[type="range"] {
 .toggle input:checked + .toggle-track .toggle-thumb {
   left: 18px;
   background: var(--accent);
+}
+
+.pressure-diagram {
+  margin-top: 12px;
+  padding: 8px 10px 6px;
+  border: 1px solid var(--line-soft);
+  border-radius: 10px;
+  background: rgb(var(--bg-deep-rgb) / 0.35);
+}
+
+.pressure-diagram svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.pressure-axis {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+
+.pressure-grid {
+  stroke: var(--line-soft);
+  stroke-width: 1;
+  stroke-dasharray: 2 3;
+}
+
+.pressure-curve {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.pressure-guide {
+  stroke: var(--warn);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+
+.pressure-dot {
+  fill: var(--warn);
+  stroke: var(--bg-deep);
+  stroke-width: 1.5;
+}
+
+.pressure-trail {
+  fill: none;
+  stroke: var(--warn);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.pressure-label {
+  fill: var(--dim);
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.08em;
+}
+
+.pressure-readout {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 2px;
+  color: var(--dim);
+  font-family: var(--mono);
+  font-size: 11px;
+}
+
+.pressure-readout strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.pressure-readout small {
+  margin-left: 6px;
+  color: var(--dim);
+  font-size: 10px;
 }
 
 .meter {
@@ -841,6 +923,23 @@ input[type="range"] {
 
 .notice p + p {
   margin-top: 6px;
+}
+
+.notice code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  color: var(--text);
+}
+
+.notice code.inline-command {
+  display: block;
+  margin: 6px 0;
+  padding: 6px 8px;
+  border: 1px solid var(--line-soft);
+  border-radius: 6px;
+  background: rgb(var(--panel-rgb) / 0.5);
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
 .error-box {

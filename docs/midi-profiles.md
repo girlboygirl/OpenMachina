@@ -121,16 +121,18 @@ The desktop MIDI bridge can apply Live 12's project scale to the sixteen pads:
 - Scale pad mode is ignored for the selected track when a top-level Drum Rack is
   present, when no MIDI instrument is selected, or when Live's scale mode is off.
 - Pads map to ascending scale degrees starting at MIDI note 60 plus the Live root
-  note. Pad 1 is the lowest note and pad 16 continues into the next octave.
+  note. The bottom-left pad is the lowest note; the grid ascends to the right and
+  then upward, continuing into the next octave.
 - Pad pressure becomes MIDI velocity and releases send matching note-offs.
-- The MIDI output must be routed back into Live through a virtual MIDI port
-  (for example loopMIDI) and enabled as a track input. The bridge sends to the
-  selected output port; it does not inject notes through the Remote Script.
+- The MIDI output must be routed back into Live through the OpenMachina loopback
+  (see the README) and enabled as a track input. The bridge sends to the selected
+  output port; it does not inject notes through the Remote Script.
 
 ## Routing to Ableton
 
 `Maschine MK3 Ctrl MIDI` is a device port, not a software loopback. To feed
-Ableton with this MIDI bridge, use a virtual MIDI cable (for example loopMIDI)
-as the output and enable it as a MIDI input in Live. The primary Ableton
-integration path remains the planned Remote Script over OSC/UDP, which does not
-need a virtual MIDI port.
+Ableton with this MIDI bridge, point the output at the Windows MIDI Services
+loopback (`OpenMachina Keyboard (A)`) and enable `OpenMachina Keyboard (B)` as a
+MIDI input in Live. The same pair carries the live surface's keyboard and MPE
+notes. The primary Ableton integration path remains the Remote Script over
+OSC/UDP, which does not need a virtual MIDI port.

@@ -31,6 +31,7 @@ export interface AppSettings {
   pad_recording_color: string;
   pad_loaded_color: string;
   midi_output_port: string;
+  keyboard_output_port: string;
   scale_pads: boolean;
   surface_mode: SurfaceMode;
   start_minimized: boolean;
@@ -80,6 +81,31 @@ export interface ChannelSlot {
   action: ChannelAction;
 }
 
+export type KeyboardLayout = "chromatic" | "scale";
+
+export interface PressureSettings {
+  curve: number;
+  s_curve: number;
+  onset_fade_ms: number;
+  velocity_window_ms: number;
+  hysteresis: number;
+  smoothing: number;
+  baseline_rate: number;
+  dead_zone: number;
+  release_tune: number;
+  slew_amount: number;
+  adaptation_time_ms: number;
+  pressure_sensitivity: number;
+  analysis_window_ms: number;
+}
+
+export interface KeyboardConfig {
+  layout: KeyboardLayout;
+  mpe: boolean;
+  touch_cc: number;
+  pressure: PressureSettings;
+}
+
 export interface LiveConfig {
   version: number;
   pages: LivePage[];
@@ -88,6 +114,7 @@ export interface LiveConfig {
   mixer_bank_size: number;
   wheel_step: number;
   arrow_step: number;
+  keyboard: KeyboardConfig;
 }
 
 export interface HidInfo {
@@ -148,6 +175,7 @@ export interface AbletonState {
   metronome: boolean;
   current_time: number;
   selected_track: number;
+  selected_scene: number;
   scale_mode: boolean;
   scale_name: string;
   root_note: number;
@@ -199,6 +227,28 @@ export interface AudioState {
   system: SystemSnapshot;
 }
 
+export interface PressureProbe {
+  pad: number;
+  raw: number;
+  result: number;
+}
+
+export interface KeyboardSnapshot {
+  active: boolean;
+  settings_open: boolean;
+  mpe: boolean;
+  layout: KeyboardLayout;
+  root: string;
+  scale: string | null;
+  octave: number;
+  output_port: string | null;
+  voices: number;
+  scale_reason: string | null;
+  pressure: PressureProbe | null;
+  pressure_settings: PressureSettings;
+  error: string | null;
+}
+
 export interface LiveSnapshot {
   running: boolean;
   hardware_connected: boolean;
@@ -213,6 +263,7 @@ export interface LiveSnapshot {
   focus: number;
   device_index: number;
   device_name: string | null;
+  keyboard: KeyboardSnapshot | null;
   error: string | null;
 }
 
@@ -228,6 +279,8 @@ export interface Bootstrap {
   midi_status: MidiStatus;
   audio_status: AudioState;
   midi_ports: string[];
+  default_pressure: PressureSettings;
+  startup_warnings: string[];
 }
 
 export type AbletonCommand =

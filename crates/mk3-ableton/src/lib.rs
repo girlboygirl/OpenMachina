@@ -3,6 +3,7 @@
 pub mod osc;
 
 use std::net::UdpSocket;
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
@@ -28,6 +29,8 @@ pub struct AbletonState {
     #[serde(default)]
     pub selected_track: i32,
     #[serde(default)]
+    pub selected_scene: i32,
+    #[serde(default)]
     pub scale_mode: bool,
     #[serde(default)]
     pub scale_name: String,
@@ -45,6 +48,31 @@ impl AbletonState {
     pub fn selected_track(&self) -> Option<&TrackState> {
         let index = usize::try_from(self.selected_track).ok()?;
         self.tracks.get(index)
+    }
+
+    /// Merge interleaved left/right meter values into the track list.
+    /// Returns whether anything changed.
+    pub fn apply_meters(&mut self, values: &[f32]) -> bool {
+        let mut changed = false;
+        for (index, track) in self.tracks.iter_mut().enumerate() {
+            let Some(left) = values.get(index * 2).copied() else {
+                break;
+            };
+            let Some(right) = values.get(index * 2 + 1).copied() else {
+                break;
+            };
+            let left = left.clamp(0.0, 1.0) as f64;
+            let right = right.clamp(0.0, 1.0) as f64;
+            if (track.output_meter_left - left).abs() > f64::EPSILON
+                || (track.output_meter_right - right).abs() > f64::EPSILON
+            {
+                changed = true;
+            }
+            track.output_meter_left = left;
+            track.output_meter_right = right;
+            track.output_meter_level = left.max(right);
+        }
+        changed
     }
 }
 
@@ -188,6 +216,7 @@ pub enum AbletonCommand {
 pub struct AbletonClient {
     control: UdpSocket,
     feedback: UdpSocket,
+    buffer: Mutex<Vec<u8>>,
 }
 
 impl AbletonClient {
@@ -204,7 +233,11 @@ impl AbletonClient {
             .set_nonblocking(false)
             .context("failed to configure feedback socket")?;
 
-        Ok(Self { control, feedback })
+        Ok(Self {
+            control,
+            feedback,
+            buffer: Mutex::new(vec![0u8; 65_536]),
+        })
     }
 
     pub fn send(&self, address: &str, args: &[OscArg]) -> Result<()> {
@@ -389,8 +422,11 @@ impl AbletonClient {
         self.feedback
             .set_read_timeout(Some(timeout))
             .context("failed to set feedback timeout")?;
-        let mut buffer = vec![0u8; 256 * 1024];
-        match self.feedback.recv_from(&mut buffer) {
+        let mut buffer = self
+            .buffer
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        match self.feedback.recv_from(buffer.as_mut_slice()) {
             Ok((length, _)) => parse_packet(&buffer[..length]),
             Err(error)
                 if matches!(
@@ -425,8 +461,11 @@ impl AbletonClient {
         self.feedback
             .set_nonblocking(true)
             .context("failed to set feedback socket non-blocking")?;
-        let mut buffer = vec![0u8; 256 * 1024];
-        match self.feedback.recv_from(&mut buffer) {
+        let mut buffer = self
+            .buffer
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        match self.feedback.recv_from(buffer.as_mut_slice()) {
             Ok((length, _)) => parse_packet(&buffer[..length]),
             Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => Ok(None),
             Err(error) => Err(error).context("failed to poll Ableton packet"),

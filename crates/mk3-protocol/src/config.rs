@@ -2,8 +2,8 @@
 //!
 //! The embedded JSON is copied from `asutherland/ni-controllers-lib`
 //! (`lib/maschine_mk3_config.json`, ISC licence). It is the most complete
-//! public map of the MK3's HID inputs and LED slots and is used as the starting
-//! point for hardware validation.
+//! public map of the MK3's HID inputs and LED slots and is used as the reference
+//! for hardware validation.
 
 use std::collections::BTreeMap;
 

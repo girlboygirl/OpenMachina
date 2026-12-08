@@ -10,4 +10,11 @@ pub trait AbletonBridge: Send + Sync {
 
     /// Return a newly received state snapshot, or `None` if nothing changed.
     fn take_state(&self) -> Option<AbletonState>;
+
+    /// Return newly received meter values, or `None` if nothing changed.
+    /// Meter packets arrive faster than state packets, so they are merged
+    /// into the engine's existing state instead of cloning the full snapshot.
+    fn take_meters(&self) -> Option<Vec<f32>> {
+        None
+    }
 }

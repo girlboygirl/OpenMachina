@@ -33,6 +33,7 @@ const mockSettings: AppSettings = {
   pad_recording_color: "#ff3038",
   pad_loaded_color: "#ff8030",
   midi_output_port: "Maschine MK3 Ctrl MIDI",
+  keyboard_output_port: "OpenMachina Keyboard (A)",
   scale_pads: true,
   surface_mode: "live",
   start_minimized: false,
@@ -61,6 +62,26 @@ const mockLive: LiveConfig = {
   mixer_bank_size: 8,
   wheel_step: 1,
   arrow_step: 8,
+  keyboard: {
+    layout: "chromatic",
+    mpe: false,
+    touch_cc: 74,
+    pressure: {
+      curve: 34,
+      s_curve: -100,
+      onset_fade_ms: 10,
+      velocity_window_ms: 5,
+      hysteresis: 80,
+      smoothing: 150,
+      baseline_rate: 20,
+      dead_zone: 15,
+      release_tune: 100,
+      slew_amount: 60,
+      adaptation_time_ms: 250,
+      pressure_sensitivity: 60,
+      analysis_window_ms: 80,
+    },
+  },
 };
 
 const mockProfile: Profile = {
@@ -147,6 +168,7 @@ const mockAbletonState: AbletonState = {
   metronome: false,
   current_time: 32.5,
   selected_track: 0,
+  selected_scene: 0,
   scale_mode: true,
   scale_name: "Major",
   root_note: 0,
@@ -254,6 +276,21 @@ const mockLiveStatus: LiveSnapshot = {
   focus: 0,
   device_index: 0,
   device_name: "Operator",
+  keyboard: {
+    active: false,
+    settings_open: false,
+    mpe: false,
+    layout: "chromatic",
+    root: "C4",
+    scale: "C Major",
+    octave: 0,
+    output_port: "OpenMachina Keyboard (A)",
+    voices: 0,
+    scale_reason: null,
+    pressure: null,
+    pressure_settings: mockLive.keyboard.pressure,
+    error: null,
+  },
   error: null,
 };
 
@@ -268,7 +305,13 @@ export const mockBootstrap: Bootstrap = {
   live_status: mockLiveStatus,
   midi_status: mockMidiStatus,
   audio_status: mockAudioState,
-  midi_ports: ["Maschine MK3 Ctrl MIDI", "Microsoft GS Wavetable Synth"],
+  midi_ports: [
+    "OpenMachina Keyboard (A)",
+    "Maschine MK3 Ctrl MIDI",
+    "Microsoft GS Wavetable Synth",
+  ],
+  default_pressure: structuredClone(mockLive.keyboard.pressure),
+  startup_warnings: [],
 };
 
 export async function loadBootstrap(): Promise<Bootstrap> {
@@ -336,6 +379,7 @@ function mockSurfaceStatus(mode: SurfaceMode): SurfaceStatus {
             ableton_connected: false,
             track_index: null,
             track_name: null,
+            keyboard: null,
             error: "Live surface inactive",
           },
     midi:
@@ -400,6 +444,7 @@ export async function stopLive(): Promise<LiveSnapshot> {
       ableton_connected: false,
       track_index: null,
       track_name: null,
+      keyboard: null,
       error: null,
     };
   }

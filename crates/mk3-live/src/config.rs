@@ -3,10 +3,14 @@
 use anyhow::{Result, bail};
 use serde::{Deserialize, Serialize};
 
+use mk3_midi::keyboard::{KeyboardLayout, PressureSettings};
+
 /// Maximum number of channel-strip encoder slots exposed by the MK3.
 pub const MAX_CHANNEL_SLOTS: usize = 8;
 /// Maximum send index accepted by the configuration editor.
 pub const MAX_SEND_INDEX: usize = 16;
+/// Default global CC for the touch strip in keyboard mode (MPE timbre).
+pub const DEFAULT_TOUCH_CC: u8 = 74;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LiveConfig {
@@ -17,6 +21,36 @@ pub struct LiveConfig {
     pub mixer_bank_size: usize,
     pub wheel_step: i32,
     pub arrow_step: usize,
+    #[serde(default)]
+    pub keyboard: KeyboardConfig,
+}
+
+/// Persisted defaults for the pad keyboard mode.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeyboardConfig {
+    #[serde(default)]
+    pub layout: KeyboardLayout,
+    #[serde(default)]
+    pub mpe: bool,
+    #[serde(default = "default_touch_cc")]
+    pub touch_cc: u8,
+    #[serde(default)]
+    pub pressure: PressureSettings,
+}
+
+impl Default for KeyboardConfig {
+    fn default() -> Self {
+        Self {
+            layout: KeyboardLayout::Chromatic,
+            mpe: false,
+            touch_cc: DEFAULT_TOUCH_CC,
+            pressure: PressureSettings::default(),
+        }
+    }
+}
+
+fn default_touch_cc() -> u8 {
+    DEFAULT_TOUCH_CC
 }
 
 impl Default for LiveConfig {
@@ -60,6 +94,7 @@ impl Default for LiveConfig {
             mixer_bank_size: 8,
             wheel_step: 1,
             arrow_step: 8,
+            keyboard: KeyboardConfig::default(),
         }
     }
 }
@@ -102,6 +137,9 @@ impl LiveConfig {
         }
         if self.wheel_step == 0 || self.arrow_step == 0 {
             bail!("navigation steps must be non-zero");
+        }
+        if self.keyboard.touch_cc > 127 {
+            bail!("touch strip CC must be between 0 and 127");
         }
         Ok(())
     }
@@ -265,5 +303,39 @@ mod tests {
             ..Default::default()
         };
         assert!(config.validate().is_err());
+    }
+
+    #[test]
+    fn configs_without_a_keyboard_section_still_load() {
+        let json = r#"{
+            "version": 1,
+            "pages": [{"id":"channel","name":"Channel","kind":"channel","enabled":true,"default":true}],
+            "channel_slots": [],
+            "skip_device_parameters": [],
+            "mixer_bank_size": 8,
+            "wheel_step": 1,
+            "arrow_step": 8
+        }"#;
+        let config: LiveConfig = serde_json::from_str(json).unwrap();
+        assert_eq!(config.keyboard, KeyboardConfig::default());
+        assert_eq!(config.keyboard.layout, KeyboardLayout::Chromatic);
+        assert_eq!(config.keyboard.touch_cc, DEFAULT_TOUCH_CC);
+    }
+
+    #[test]
+    fn keyboard_settings_without_pressure_get_defaults() {
+        let json = r#"{
+            "version": 1,
+            "pages": [{"id":"channel","name":"Channel","kind":"channel","enabled":true,"default":true}],
+            "channel_slots": [],
+            "skip_device_parameters": [],
+            "mixer_bank_size": 8,
+            "wheel_step": 1,
+            "arrow_step": 8,
+            "keyboard": {"layout": "scale", "mpe": true, "touch_cc": 74}
+        }"#;
+        let config: LiveConfig = serde_json::from_str(json).unwrap();
+        assert_eq!(config.keyboard.layout, KeyboardLayout::Scale);
+        assert_eq!(config.keyboard.pressure, PressureSettings::default());
     }
 }

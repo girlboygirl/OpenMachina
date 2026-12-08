@@ -5,6 +5,8 @@
 //! pieces are independent of the actual MIDI backend so they can be tested on
 //! any machine.
 
+pub mod keyboard;
+
 use std::collections::{BTreeMap, HashMap};
 
 use mk3_config::{ButtonMode, EncoderMode, Mapping, Profile};
@@ -20,6 +22,12 @@ pub enum InputEvent {
         pad: u8,
         pressure: u16,
         pressed: bool,
+    },
+    /// Pressure movement while a pad is held or settling. Edge presses and
+    /// releases are reported as [`InputEvent::Pad`] as well.
+    PadSample {
+        pad: u8,
+        pressure: u16,
     },
     Encoder {
         name: String,
@@ -53,8 +61,16 @@ impl MidiMessage {
     }
 
     pub fn note_off(channel: u8, note: u8) -> Self {
+        Self::note_off_with_velocity(channel, note, 0)
+    }
+
+    pub fn note_off_with_velocity(channel: u8, note: u8, velocity: u8) -> Self {
         Self {
-            bytes: [0x80 | channel.saturating_sub(1) & 0x0f, note & 0x7f, 0],
+            bytes: [
+                0x80 | channel.saturating_sub(1) & 0x0f,
+                note & 0x7f,
+                velocity & 0x7f,
+            ],
         }
     }
 
@@ -67,11 +83,51 @@ impl MidiMessage {
             ],
         }
     }
+
+    pub fn channel_pressure(channel: u8, value: u8) -> Self {
+        Self {
+            bytes: [0xd0 | channel.saturating_sub(1) & 0x0f, value & 0x7f, 0],
+        }
+    }
+
+    pub fn pitch_bend(channel: u8, value: u16) -> Self {
+        let value = value & 0x3fff;
+        Self {
+            bytes: [
+                0xe0 | channel.saturating_sub(1) & 0x0f,
+                (value & 0x7f) as u8,
+                (value >> 7) as u8,
+            ],
+        }
+    }
+
+    pub fn pitch_bend_centre(channel: u8) -> Self {
+        Self::pitch_bend(channel, 0x2000)
+    }
+
+    /// Status-byte length rules. Channel pressure and program change are two
+    /// bytes; everything else this crate emits is three.
+    pub fn len(&self) -> usize {
+        match self.bytes[0] & 0xf0 {
+            0xc0 | 0xd0 => 2,
+            _ => 3,
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        false
+    }
+
+    pub fn as_slice(&self) -> &[u8] {
+        &self.bytes[..self.len()]
+    }
 }
 
 const ENCODER_DEADBAND: i32 = 4;
 const ANALOG_DEADBAND: u16 = 8;
 const TOUCH_DEADBAND: u16 = 8;
+/// Pressure movement below this is treated as sensor noise.
+const PAD_PRESSURE_DEADBAND: u16 = 8;
 /// Macro encoders report 0..=999 (the HID logical maximum is 0x3e7).
 const MACRO_ENCODER_RANGE: i32 = 1000;
 const MASTER_WHEEL_RANGE: i32 = 16;
@@ -80,6 +136,7 @@ const MASTER_WHEEL_RANGE: i32 = 16;
 pub struct ControlTracker {
     previous: Option<ControlsFrame>,
     pad_pressed: [bool; PAD_COUNT],
+    pad_pressure: [u16; PAD_COUNT],
     encoder_positions: BTreeMap<String, u16>,
     analog_positions: BTreeMap<String, u16>,
     touch_positions: BTreeMap<String, u16>,
@@ -183,12 +240,24 @@ impl ControlTracker {
                 continue;
             }
             let pressed = sample.pressure > PAD_PRESS_THRESHOLD;
-            if pressed != self.pad_pressed[index] {
+            let edge = pressed != self.pad_pressed[index];
+            if edge {
                 self.pad_pressed[index] = pressed;
                 events.push(InputEvent::Pad {
                     pad: sample.pad,
                     pressure: sample.pressure,
                     pressed,
+                });
+            }
+            // Emit the full trajectory, including the decay below the press
+            // threshold, so keyboard velocity and release can be measured.
+            if edge
+                || u16::abs_diff(self.pad_pressure[index], sample.pressure) >= PAD_PRESSURE_DEADBAND
+            {
+                self.pad_pressure[index] = sample.pressure;
+                events.push(InputEvent::PadSample {
+                    pad: sample.pad,
+                    pressure: sample.pressure,
                 });
             }
         }
@@ -228,6 +297,7 @@ impl MappingEngine {
                 pressure,
                 pressed,
             } => self.handle_pad(*pad, *pressure, *pressed),
+            InputEvent::PadSample { .. } => Vec::new(),
             InputEvent::Encoder {
                 name,
                 delta,
@@ -391,11 +461,16 @@ impl MappingEngine {
     }
 }
 
+/// Map the MK3's 12-bit pad pressure onto MIDI velocity.
 pub fn pressure_to_velocity(pressure: u16) -> u8 {
-    let base = 0x4000u32;
-    let range = 0x0ffdu32;
-    let clipped = u32::from(pressure).saturating_sub(base).min(range);
-    ((clipped * 127) / range).max(1) as u8
+    let value = u32::from(pressure).min(0x0fff);
+    ((value * 127) / 0x0fff).clamp(1, 127) as u8
+}
+
+/// Map the MK3's 12-bit pad pressure onto a 7-bit channel-pressure value.
+pub fn pressure_to_channel_pressure(pressure: u16) -> u8 {
+    let value = u32::from(pressure).min(0x0fff);
+    ((value * 127) / 0x0fff) as u8
 }
 
 /// Convenience for callers that want to validate a profile before running it.
@@ -536,13 +611,92 @@ mod tests {
         let mut engine = MappingEngine::new(profile());
         let messages = engine.handle(&InputEvent::Pad {
             pad: 0,
-            pressure: 0x4800,
+            pressure: 0x0800,
             pressed: true,
         });
         assert_eq!(messages.len(), 1);
         assert_eq!(messages[0].bytes[0], 0x90);
         assert_eq!(messages[0].bytes[1], 40);
-        assert!(messages[0].bytes[2] > 0);
+        assert_eq!(messages[0].bytes[2], 63);
+    }
+
+    #[test]
+    fn pressure_maps_over_the_parsed_twelve_bit_range() {
+        assert_eq!(pressure_to_velocity(0), 1);
+        assert_eq!(pressure_to_velocity(0x0fff), 127);
+        assert_eq!(pressure_to_channel_pressure(0), 0);
+        assert_eq!(pressure_to_channel_pressure(0x0fff), 127);
+        // Values outside the parser's range are clamped, not wrapped.
+        assert_eq!(pressure_to_velocity(0x4800), 127);
+    }
+
+    #[test]
+    fn message_lengths_follow_the_status_byte() {
+        assert_eq!(MidiMessage::note_on(1, 60, 100).len(), 3);
+        assert_eq!(MidiMessage::control_change(1, 74, 10).len(), 3);
+        assert_eq!(MidiMessage::channel_pressure(2, 64).len(), 2);
+        assert_eq!(MidiMessage::channel_pressure(2, 64).as_slice(), &[0xd1, 64]);
+        assert_eq!(
+            MidiMessage::pitch_bend_centre(2).as_slice(),
+            &[0xe1, 0x00, 0x40]
+        );
+    }
+
+    #[test]
+    fn tracker_reports_pressure_samples_but_not_noise() {
+        use mk3_protocol::{PadSample, PadsReport};
+
+        let mut tracker = ControlTracker::new();
+        let report = |pressure| PadsReport {
+            report_id: 2,
+            raw: vec![],
+            samples: vec![PadSample { pad: 0, pressure }],
+        };
+
+        assert_eq!(
+            tracker.update_pads(&report(0x0800)),
+            vec![
+                InputEvent::Pad {
+                    pad: 0,
+                    pressure: 0x0800,
+                    pressed: true
+                },
+                InputEvent::PadSample {
+                    pad: 0,
+                    pressure: 0x0800
+                }
+            ]
+        );
+        assert!(tracker.update_pads(&report(0x0804)).is_empty());
+        assert_eq!(
+            tracker.update_pads(&report(0x0900)),
+            vec![InputEvent::PadSample {
+                pad: 0,
+                pressure: 0x0900
+            }]
+        );
+        assert_eq!(
+            tracker.update_pads(&report(0)),
+            vec![
+                InputEvent::Pad {
+                    pad: 0,
+                    pressure: 0,
+                    pressed: false
+                },
+                InputEvent::PadSample {
+                    pad: 0,
+                    pressure: 0
+                }
+            ]
+        );
+        // A slow decay below the press threshold keeps emitting samples.
+        assert_eq!(
+            tracker.update_pads(&report(0x00f0)),
+            vec![InputEvent::PadSample {
+                pad: 0,
+                pressure: 0x00f0
+            }]
+        );
     }
 
     #[test]
@@ -686,11 +840,17 @@ mod tests {
         };
         assert_eq!(
             tracker.update_pads(&report),
-            vec![InputEvent::Pad {
-                pad: 0,
-                pressure: 0x4800,
-                pressed: true
-            }]
+            vec![
+                InputEvent::Pad {
+                    pad: 0,
+                    pressure: 0x4800,
+                    pressed: true
+                },
+                InputEvent::PadSample {
+                    pad: 0,
+                    pressure: 0x4800
+                }
+            ]
         );
     }
 }

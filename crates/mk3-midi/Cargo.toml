@@ -10,3 +10,4 @@ description = "MIDI mapping engine for Maschine MK3 control profiles"
 anyhow = { workspace = true }
 mk3-config = { path = "../mk3-config" }
 mk3-protocol = { path = "../mk3-protocol" }
+serde = { workspace = true }

@@ -1,3 +1,5 @@
+use std::fs;
+use std::path::Path;
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 
@@ -28,14 +30,66 @@ pub struct AppState {
     pub audio_status: Arc<Mutex<AudioState>>,
     pub audio_service: Mutex<AudioService>,
     pub led_colors: Arc<Mutex<LedColors>>,
+    pub startup_warnings: Vec<String>,
+}
+
+fn recover<T>(
+    path: &Path,
+    label: &str,
+    load: impl FnOnce() -> Result<T>,
+    fallback: impl FnOnce() -> T,
+    warnings: &mut Vec<String>,
+) -> T {
+    match load() {
+        Ok(value) => value,
+        Err(error) => {
+            let backup = path.with_extension("bad");
+            let moved = fs::rename(path, &backup).is_ok();
+            let location = if moved {
+                backup.display().to_string()
+            } else {
+                path.display().to_string()
+            };
+            warnings.push(format!(
+                "{label} could not be loaded ({error:#}); using defaults. Bad file: {location}"
+            ));
+            fallback()
+        }
+    }
+}
+
+fn default_profile() -> Profile {
+    mk3_config::embedded_default().unwrap_or_else(|_| Profile {
+        name: "Default".to_string(),
+        controls: Default::default(),
+    })
 }
 
 impl AppState {
     pub fn new(app: &AppHandle) -> Result<Self> {
         let paths = AppPaths::discover()?;
-        let settings = config::load_settings(&paths)?;
-        let live = config::load_live(&paths)?;
-        let profile = config::load_profile(&paths)?;
+        let mut startup_warnings = Vec::new();
+        let settings = recover(
+            &paths.settings,
+            "Settings",
+            || config::load_settings(&paths),
+            AppSettings::default,
+            &mut startup_warnings,
+        );
+        let live = recover(
+            &paths.live,
+            "Live layout",
+            || config::load_live(&paths),
+            LiveConfig::default,
+            &mut startup_warnings,
+        );
+        let profile = recover(
+            &paths.profile,
+            "MIDI profile",
+            || config::load_profile(&paths),
+            default_profile,
+            &mut startup_warnings,
+        );
         let led_colors = Arc::new(Mutex::new(
             config::led_colors(&settings).unwrap_or_default(),
         ));
@@ -62,6 +116,7 @@ impl AppState {
                     led_colors: led_colors.clone(),
                     live_status: live_status.clone(),
                 },
+                paths.live.clone(),
             )
         } else {
             LiveService::idle()
@@ -91,6 +146,7 @@ impl AppState {
             audio_status,
             audio_service: Mutex::new(audio_service),
             led_colors,
+            startup_warnings,
         })
     }
 
@@ -179,6 +235,7 @@ impl AppState {
                 led_colors: self.led_colors.clone(),
                 live_status: self.live_status.clone(),
             },
+            self.paths.live.clone(),
         );
         let snapshot = self
             .live_status
@@ -279,5 +336,35 @@ impl AppState {
         if let Ok(mut service) = self.audio_service.lock() {
             service.stop();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recover_moves_bad_file_and_uses_fallback() {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!(
+            "openmachina-recover-{}-{stamp}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.json");
+        fs::write(&path, b"{bad").unwrap();
+
+        let mut warnings = Vec::new();
+        let loader = || -> Result<u32> { Err(anyhow!("bad json")) };
+        let value = recover(&path, "Test", loader, || 7, &mut warnings);
+
+        assert_eq!(value, 7);
+        assert_eq!(warnings.len(), 1);
+        assert!(!path.exists());
+        assert!(path.with_extension("bad").exists());
+        let _ = fs::remove_dir_all(dir);
     }
 }

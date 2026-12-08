@@ -3,8 +3,7 @@
 A Windows-first, NI-independent control surface for the Native Instruments
 Maschine MK3.
 
-This repository is currently in the hardware-validation phase. `mk3-lab` proves
-direct HID input, LED output, display control, MIDI and Ableton integration. The
+This repository is currently undergoing hardware validation. `mk3-lab` proves direct HID input, LED output, display control, MIDI and Ableton integration. The
 Tauri/React desktop shell is implemented and browser-verified; full runtime
 validation still requires the hardware session.
 
@@ -66,6 +65,12 @@ validation still requires the hardware session.
   Keyboard button toggles scale pad mode; Drum Racks and non-instrument tracks
   are excluded. The note stream is sent to the selected MIDI output, so a
   virtual MIDI port must be routed into Live to play a Live instrument.
+- The live surface has a pad keyboard and MPE mode that stay in Live mode: the
+  Keyboard button toggles chromatic and scale-fit layouts, Shift + Keyboard
+  toggles MPE, Pad Mode returns the pads to clip launching, and Shift + the main
+  wheel or its tilt buttons shifts the local root. Notes travel over a Windows
+  MIDI Services loopback, so no surface-mode switch, engine restart or
+  third-party driver is required.
 - The shell and the MK3 UI share one palette defined in
   [`design/palette.json`](design/palette.json). `npm run palette` generates the
   CSS custom properties and the `mk3-palette` Rust crate; see
@@ -133,6 +138,51 @@ Copy-Item 'tools\m4l-tap\OpenMachina Tap.amxd' `
 Drag **OpenMachina Tap** onto Live's Master track and play audio. See
 [`tools/m4l-tap/README.md`](tools/m4l-tap/README.md).
 
+## Keyboard and MPE
+
+The live surface turns the 16 pads into a keyboard without leaving Live mode.
+The **Keyboard** button toggles chromatic and scale-fit layouts, **Shift +
+Keyboard** toggles MPE, and **Pad Mode** returns the pads to clip launching.
+**Shift + the main wheel** shifts the local root by one semitone (or one scale
+degree in scale-fit); **Shift + the wheel tilt buttons** shifts it by an octave.
+Root changes only affect the pad layout, never Live's project scale.
+
+Keyboard notes are sent over a local MIDI loopback carried by Windows MIDI
+Services. Windows 11 25H2 (build 26200) or later already includes the MIDI
+service and loopback transport. Install the Microsoft **Windows MIDI Services
+Tools** package from <https://aka.ms/midireleases> to get the `midi` command and
+the Loopback Setup app. If the loopback transport itself reports unavailable,
+install the **Transports** package from the same release. Then create the pair
+once from an elevated terminal:
+
+```powershell
+midi loopback create --root-name "OpenMachina Keyboard" `
+  --unique-identifier OpenMachinaKeyboard --save-to-config
+```
+
+This creates `OpenMachina Keyboard (A)` and `(B)` and keeps them across reboots.
+Point OpenMachina's **Keyboard output** setting at `(A)`, then enable **Track**
+and **MPE** on `(B)` as an input in Live's Link/Tempo/MIDI preferences.
+`scripts/setup-midi-loopback.ps1` does the same check and creation.
+
+In MPE mode the 16 pads share 15 member channels (2-16); the 16th held pad
+steals the oldest voice. Pads send per-note channel pressure from the MK3
+pressure sensor, and the touch strip sends a global CC (74 by default,
+configurable) on the master channel. Chromatic layout spans semitones from the
+local root; scale-fit uses Live's scale root and intervals and excludes Drum
+Racks and non-instrument tracks.
+
+Note-on velocity is captured over a 5 ms window and latched, expression fades
+in after the strike, and release uses hysteresis plus measured lift velocity.
+Press the MK3 **Settings** button in keyboard mode to open the pressure menu:
+k8 slew amount, k7 adaptation time, k6 pressure sensitivity, k5 analysis
+window, k4 S-curve, k3 hysteresis, k2 smoothing and k1 release tune. The
+**Default** profile uses 60 slew, 250 ms adaptation, 60% sensitivity, an 80 ms
+window, S-curve -100, 80% hysteresis, 150% smoothing and +100 release tune.
+Onset fade, curve, velocity window, baseline and dead zone live in the shell.
+See [`docs/pressure-response.md`](docs/pressure-response.md) for the design and
+tuning guidance.
+
 ## Layout
 
 ```text
@@ -140,10 +190,10 @@ crates/mk3-protocol/   Pure wire-format codecs and mapping data
 crates/mk3-hardware/   HID discovery, background input events, WinUSB display transport
 crates/mk3-display/    Framebuffer, text drawing and dirty-rectangle tracking
 crates/mk3-config/     JSON control profiles and validation
-crates/mk3-midi/       MIDI mapping engine and edge tracker
+crates/mk3-midi/       MIDI mapping, keyboard/scale layouts and MPE voice allocation
 crates/mk3-ableton/    OSC/UDP client and Ableton state types
 crates/mk3-palette/    Shared shell/device palette (generated)
-crates/mk3-live/       Reusable MK3 live-surface engine
+crates/mk3-live/       Reusable MK3 live-surface engine, including keyboard mode
 crates/mk3-audio/      OSC audio-tap listener and level model
 app/desktop/           Tauri 2 + React desktop shell
 app/ableton-remote/    Ableton Remote Script
@@ -152,7 +202,7 @@ tools/mk3-lab/         Diagnostic CLI (inspect/input/leds/display/monitor/midi/a
 tools/m4l-tap/         Max for Live master tap and generator
 tools/audio-probe/     WASAPI/OSC feasibility probes
 profiles/              Editable MIDI profiles
-scripts/               Windows baseline and driver helpers
+scripts/               Windows baseline, driver and loopback helpers
 docs/                  Baseline, protocol notes and decisions
 ```
 

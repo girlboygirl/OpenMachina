@@ -1,6 +1,6 @@
 use anyhow::{Context, Result};
 use mk3_hardware::hid::{Api, mk3_devices, summarize};
-use mk3_hardware::{Mk3Display, Mk3Hid};
+use mk3_hardware::{Mk3Display, Mk3Hid, Mk3Lock};
 use mk3_palette as palette;
 use mk3_protocol::display::{DisplayFormat, DisplayId, solid_frame};
 use mk3_protocol::{
@@ -79,6 +79,7 @@ fn display_present() -> Result<bool> {
 }
 
 pub fn run_led_test(mode: &str) -> Result<String> {
+    let _lock = Mk3Lock::acquire()?;
     let config = ControllerConfig::load_embedded()?;
     let hid = Mk3Hid::open()?;
     match mode {
@@ -105,6 +106,7 @@ pub fn run_led_test(mode: &str) -> Result<String> {
 }
 
 pub fn run_display_test(pattern: &str) -> Result<String> {
+    let _lock = Mk3Lock::acquire()?;
     let display = Mk3Display::open().context("display interface unavailable")?;
     let color = match pattern {
         "white" => palette::TEXT.rgb565(),

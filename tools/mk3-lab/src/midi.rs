@@ -151,14 +151,16 @@ fn send(
     print: bool,
 ) -> Result<()> {
     if print {
-        println!(
-            "MIDI {:02x} {:02x} {:02x}",
-            message.bytes[0], message.bytes[1], message.bytes[2]
-        );
+        let bytes = message.as_slice();
+        let mut text = String::from("MIDI");
+        for byte in bytes {
+            text.push_str(&format!(" {byte:02x}"));
+        }
+        println!("{text}");
     }
     if let Some(connection) = output.as_mut() {
         connection
-            .send(&message.bytes)
+            .send(message.as_slice())
             .map_err(|error| anyhow::anyhow!("MIDI send failed: {error}"))?;
     }
     Ok(())

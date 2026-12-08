@@ -9,6 +9,7 @@ members = [
     "crates/mk3-audio",
     "crates/mk3-palette",
     "crates/mk3-ableton",
+    "crates/mk3-osc",
     "crates/mk3-live",
     "tools/mk3-lab",
     "app/desktop/src-tauri",

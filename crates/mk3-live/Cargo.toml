@@ -16,3 +16,7 @@ mk3-midi = { path = "../mk3-midi" }
 mk3-palette = { path = "../mk3-palette" }
 mk3-protocol = { path = "../mk3-protocol" }
 serde = { workspace = true }
+serde_json = { workspace = true }
+midir = { workspace = true }
+
+[dev-dependencies]

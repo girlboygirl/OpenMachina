@@ -6,11 +6,50 @@
 
 use std::collections::BTreeMap;
 use std::fs;
+use std::io::Write;
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use anyhow::{Context, Result, bail};
 use mk3_protocol::ControllerConfig;
 use serde::{Deserialize, Serialize};
+
+static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+/// Write `bytes` to a temporary sibling file and rename it over `path`.
+///
+/// A crash leaves either the old file or the new file, never a half-written
+/// one. The rename is atomic on Windows for files on the same volume.
+pub fn write_atomic(path: impl AsRef<Path>, bytes: &[u8]) -> Result<()> {
+    let path = path.as_ref();
+    let parent = path.parent().unwrap_or_else(|| Path::new("."));
+    fs::create_dir_all(parent).with_context(|| format!("failed to create {}", parent.display()))?;
+    let name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("config");
+    let temp = parent.join(format!(
+        ".{name}.{}.{}.tmp",
+        std::process::id(),
+        TEMP_COUNTER.fetch_add(1, Ordering::Relaxed)
+    ));
+
+    let result = (|| -> Result<()> {
+        let mut file = fs::File::create(&temp)
+            .with_context(|| format!("failed to create {}", temp.display()))?;
+        file.write_all(bytes)
+            .with_context(|| format!("failed to write {}", temp.display()))?;
+        file.sync_all()
+            .with_context(|| format!("failed to flush {}", temp.display()))?;
+        fs::rename(&temp, path).with_context(|| format!("failed to replace {}", path.display()))?;
+        Ok(())
+    })();
+
+    if result.is_err() {
+        let _ = fs::remove_file(&temp);
+    }
+    result
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Profile {
@@ -91,15 +130,8 @@ impl Profile {
     }
 
     pub fn save(&self, path: impl AsRef<Path>) -> Result<()> {
-        let path = path.as_ref();
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)
-                .with_context(|| format!("failed to create {}", parent.display()))?;
-        }
         let text = serde_json::to_string_pretty(self)?;
-        fs::write(path, text)
-            .with_context(|| format!("failed to write profile {}", path.display()))?;
-        Ok(())
+        write_atomic(path, text.as_bytes())
     }
 
     /// Check every mapping against the MK3 control map and MIDI ranges.
@@ -244,5 +276,21 @@ mod tests {
                 .validate(&ControllerConfig::load_embedded().unwrap())
                 .is_err()
         );
+    }
+
+    #[test]
+    fn atomic_write_replaces_existing_file() {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!(
+            "openmachina-atomic-{}-{stamp}.json",
+            std::process::id()
+        ));
+        fs::write(&path, b"old").unwrap();
+        write_atomic(&path, b"new").unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "new");
+        let _ = fs::remove_file(&path);
     }
 }

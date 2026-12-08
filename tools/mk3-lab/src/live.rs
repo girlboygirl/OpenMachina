@@ -31,6 +31,9 @@ pub struct Args {
     /// Custom TrueType/OpenType display font; defaults to embedded IBM Plex Mono.
     #[arg(long)]
     pub font: Option<PathBuf>,
+    /// Send keyboard-mode notes to this MIDI output (name fragment).
+    #[arg(long)]
+    pub keyboard_output: Option<String>,
     /// Stop after this many seconds (default: run until Ctrl+C).
     #[arg(long)]
     pub seconds: Option<u64>,
@@ -85,6 +88,8 @@ pub fn run(args: Args) -> Result<()> {
             audio_state: None,
             led_colors: Arc::new(Mutex::new(LedColors::default())),
             on_status: Some(printer),
+            keyboard_output: args.keyboard_output,
+            keyboard_prefs: None,
         },
     )
 }

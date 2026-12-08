@@ -1,5 +1,5 @@
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use mk3_config::Profile;
@@ -58,6 +58,7 @@ pub struct AppSettings {
     #[serde(default = "default_pad_loaded_color")]
     pub pad_loaded_color: String,
     pub midi_output_port: String,
+    pub keyboard_output_port: String,
     pub scale_pads: bool,
     pub surface_mode: SurfaceMode,
     pub start_minimized: bool,
@@ -79,6 +80,7 @@ impl Default for AppSettings {
             pad_recording_color: default_pad_recording_color(),
             pad_loaded_color: default_pad_loaded_color(),
             midi_output_port: "Maschine MK3 Ctrl MIDI".to_string(),
+            keyboard_output_port: "OpenMachina Keyboard (A)".to_string(),
             scale_pads: true,
             surface_mode: SurfaceMode::Live,
             start_minimized: false,
@@ -169,7 +171,8 @@ pub fn load_settings(paths: &AppPaths) -> Result<AppSettings> {
 }
 
 pub fn load_live(paths: &AppPaths) -> Result<LiveConfig> {
-    let live: LiveConfig = load_or_default(&paths.live, LiveConfig::default)?;
+    let mut live: LiveConfig = load_or_default(&paths.live, LiveConfig::default)?;
+    live.keyboard.pressure = live.keyboard.pressure.clamped();
     live.validate()?;
     Ok(live)
 }
@@ -184,12 +187,9 @@ pub fn load_profile(paths: &AppPaths) -> Result<Profile> {
     }
 }
 
-pub fn save_json<T: Serialize>(path: &PathBuf, value: &T) -> Result<()> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    fs::write(path, serde_json::to_string_pretty(value)?)
-        .with_context(|| format!("failed to write {}", path.display()))
+pub fn save_json<T: Serialize>(path: &Path, value: &T) -> Result<()> {
+    let text = serde_json::to_vec_pretty(value)?;
+    mk3_config::write_atomic(path, &text)
 }
 
 pub fn save_profile(paths: &AppPaths, profile: &Profile) -> Result<()> {

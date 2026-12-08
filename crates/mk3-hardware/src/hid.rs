@@ -178,9 +178,7 @@ fn reader_loop(
                             break;
                         }
                     }
-                    Err(mk3_protocol::ProtoError::UnknownReport(0x20 | 0x40)) => {
-                        // Additional input reports are not decoded yet.
-                    }
+
                     Err(error) => {
                         let _ = tx.send(DeviceEvent::Error(error.to_string()));
                     }

@@ -150,6 +150,7 @@ class OpenMachina(ControlSurface):
         self._meter_listeners = []
         self._meter_values = []
         self._meter_dirty = False
+        self._last_meter_error = 0.0
 
         self._listener = threading.Thread(
             target=self._listen, name="OpenMachinaRemote", daemon=True
@@ -166,7 +167,7 @@ class OpenMachina(ControlSurface):
             self._meter_thread.start()
 
             self._last_state = 0.0
-            self.schedule_message(1, self._poll)
+            self.schedule_message(10, self._poll)
         except Exception:
             self._running = False
             try:
@@ -213,8 +214,12 @@ class OpenMachina(ControlSurface):
                 data, _ = self._control_socket.recvfrom(65535)
             except socket.timeout:
                 continue
-            except OSError:
-                break
+            except OSError as error:
+                if not self._running:
+                    break
+                self.log_message("OpenMachina control socket error: %s" % error)
+                time.sleep(0.1)
+                continue
             try:
                 parsed = _parse_osc(data)
                 if parsed is not None:
@@ -325,8 +330,12 @@ class OpenMachina(ControlSurface):
                     _osc_message("/live/meters", values),
                     ("127.0.0.1", FEEDBACK_PORT),
                 )
-            except OSError:
-                break
+            except OSError as error:
+                now = time.monotonic()
+                if now - self._last_meter_error >= 5.0:
+                    self._last_meter_error = now
+                    self.log_message("OpenMachina meter send error: %s" % error)
+                continue
 
     def _poll(self):
         if not self._running:
@@ -354,7 +363,7 @@ class OpenMachina(ControlSurface):
                 self.log_message("OpenMachina state error: %s" % error)
 
         if self._running:
-            self.schedule_message(1, self._poll)
+            self.schedule_message(10, self._poll)
 
     def _tracks(self):
         return list(self._song.tracks)
@@ -481,6 +490,15 @@ class OpenMachina(ControlSurface):
     def _send_state(self):
         tracks = self._tracks()
         selected_index = self._selected_track_index()
+        selected_scene = -1
+        try:
+            selected = self._song.view.selected_scene
+            for index, scene in enumerate(self._song.scenes):
+                if scene == selected:
+                    selected_scene = index
+                    break
+        except Exception:
+            pass
         state = {
             "tempo": float(self._song.tempo),
             "playing": bool(self._song.is_playing),
@@ -488,6 +506,7 @@ class OpenMachina(ControlSurface):
             "metronome": bool(self._song.metronome),
             "current_time": float(self._song.current_song_time),
             "selected_track": selected_index,
+            "selected_scene": selected_scene,
             "scale_mode": bool(getattr(self._song, "scale_mode", False)),
             "scale_name": str(getattr(self._song, "scale_name", "")),
             "root_note": int(getattr(self._song, "root_note", 0)),

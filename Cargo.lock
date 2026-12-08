@@ -2251,6 +2251,7 @@ name = "mk3-ableton"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "mk3-osc",
  "serde",
  "serde_json",
 ]
@@ -2260,6 +2261,7 @@ name = "mk3-audio"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "mk3-osc",
  "serde",
  "windows 0.62.2",
 ]
@@ -2307,6 +2309,7 @@ dependencies = [
  "mk3-hardware",
  "mk3-live",
  "mk3-midi",
+ "mk3-osc",
  "mk3-palette",
  "mk3-protocol",
  "serde_json",
@@ -2317,6 +2320,7 @@ name = "mk3-live"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "midir",
  "mk3-ableton",
  "mk3-audio",
  "mk3-display",
@@ -2325,6 +2329,7 @@ dependencies = [
  "mk3-palette",
  "mk3-protocol",
  "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -2334,7 +2339,12 @@ dependencies = [
  "anyhow",
  "mk3-config",
  "mk3-protocol",
+ "serde",
 ]
+
+[[package]]
+name = "mk3-osc"
+version = "0.1.0"
 
 [[package]]
 name = "mk3-palette"

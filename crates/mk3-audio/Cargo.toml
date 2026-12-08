@@ -9,6 +9,7 @@ description = "OSC audio-tap listener and level model for OpenMachina"
 [dependencies]
 anyhow = { workspace = true }
 serde = { workspace = true }
+mk3-osc = { path = "../mk3-osc" }
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = [

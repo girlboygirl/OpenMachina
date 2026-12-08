@@ -172,6 +172,9 @@ export default function App() {
       setMidiStatus(data.midi_status);
       setSurfaceModeState(data.settings.surface_mode);
       setAudioStatus(data.audio_status);
+      if (data.startup_warnings.length > 0) {
+        notify("error", data.startup_warnings.join(" "));
+      }
     } catch (cause) {
       setError(String(cause));
     }
@@ -182,35 +185,63 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    let cancelled = false;
     let unlisten: (() => void) | undefined;
-    void subscribeAbleton((snapshot) => setAbleton(snapshot)).then((stop) => {
-      unlisten = stop;
+    void subscribeAbleton((snapshot) => {
+      if (!cancelled) setAbleton(snapshot);
+    }).then((stop) => {
+      if (cancelled) stop();
+      else unlisten = stop;
     });
-    return () => unlisten?.();
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
   }, []);
 
   useEffect(() => {
+    let cancelled = false;
     let unlisten: (() => void) | undefined;
-    void subscribeLive((snapshot) => setLiveStatus(snapshot)).then((stop) => {
-      unlisten = stop;
+    void subscribeLive((snapshot) => {
+      if (!cancelled) setLiveStatus(snapshot);
+    }).then((stop) => {
+      if (cancelled) stop();
+      else unlisten = stop;
     });
-    return () => unlisten?.();
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
   }, []);
 
   useEffect(() => {
+    let cancelled = false;
     let unlisten: (() => void) | undefined;
-    void subscribeAudio((snapshot) => setAudioStatus(snapshot)).then((stop) => {
-      unlisten = stop;
+    void subscribeAudio((snapshot) => {
+      if (!cancelled) setAudioStatus(snapshot);
+    }).then((stop) => {
+      if (cancelled) stop();
+      else unlisten = stop;
     });
-    return () => unlisten?.();
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
   }, []);
 
   useEffect(() => {
+    let cancelled = false;
     let unlisten: (() => void) | undefined;
-    void subscribeMidi((snapshot) => setMidiStatus(snapshot)).then((stop) => {
-      unlisten = stop;
+    void subscribeMidi((snapshot) => {
+      if (!cancelled) setMidiStatus(snapshot);
+    }).then((stop) => {
+      if (cancelled) stop();
+      else unlisten = stop;
     });
-    return () => unlisten?.();
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
   }, []);
 
   useEffect(() => {
@@ -438,6 +469,7 @@ export default function App() {
               bootstrap={bootstrap}
               ableton={ableton}
               audioStatus={audioStatus ?? bootstrap.audio_status}
+              liveStatus={liveStatus ?? bootstrap.live_status}
               onRefresh={() => void handleRefresh()}
               onLedTest={(mode) => void handleLedTest(mode)}
               onDisplayTest={(pattern) => void handleDisplayTest(pattern)}
@@ -451,7 +483,12 @@ export default function App() {
             />
           )}
           {page === "live" && (
-            <LivePages live={bootstrap.live} onSave={(live) => void handleSaveLive(live)} />
+            <LivePages
+              live={bootstrap.live}
+              keyboard={(liveStatus ?? bootstrap.live_status).keyboard}
+              defaultPressure={bootstrap.default_pressure}
+              onSave={(live) => void handleSaveLive(live)}
+            />
           )}
           {page === "midi" && (
             <MidiProfiles

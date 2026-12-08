@@ -60,7 +60,7 @@ impl Mk3Display {
 
     pub fn write_frame(&self, frame: &[u8]) -> Result<()> {
         self.handle
-            .write_bulk(EP_DISPLAY_OUT, frame, Duration::from_secs(5))
+            .write_bulk(EP_DISPLAY_OUT, frame, Duration::from_millis(250))
             .context("display bulk transfer failed")?;
         Ok(())
     }

@@ -3,6 +3,7 @@ use mk3_ableton::AbletonCommand;
 use mk3_audio::AudioState;
 use mk3_config::Profile;
 use mk3_live::{LiveConfig, LiveSnapshot};
+use mk3_midi::keyboard::PressureSettings;
 use serde::Serialize;
 use tauri::{AppHandle, State};
 
@@ -25,6 +26,8 @@ pub struct Bootstrap {
     pub midi_status: MidiStatus,
     pub audio_status: AudioState,
     pub midi_ports: Vec<String>,
+    pub default_pressure: PressureSettings,
+    pub startup_warnings: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -88,6 +91,8 @@ pub fn bootstrap(state: State<'_, AppState>) -> Result<Bootstrap, String> {
         midi_status,
         audio_status,
         midi_ports,
+        default_pressure: PressureSettings::default(),
+        startup_warnings: state.startup_warnings.clone(),
     })
 }
 
@@ -130,6 +135,7 @@ pub fn save_settings(
     } else {
         if previous.display_fps != settings.display_fps
             || previous.display_font != settings.display_font
+            || previous.keyboard_output_port != settings.keyboard_output_port
         {
             state.restart_live(&app).map_err(text)?;
         }
@@ -144,10 +150,11 @@ pub fn save_settings(
 
 #[tauri::command]
 pub fn save_live_config(
-    live: LiveConfig,
+    mut live: LiveConfig,
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
+    live.keyboard.pressure = live.keyboard.pressure.clamped();
     live.validate().map_err(text)?;
     let paths = state.paths.clone();
     config::save_json(&paths.live, &live).map_err(text)?;

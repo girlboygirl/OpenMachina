@@ -188,8 +188,9 @@ export function MidiProfiles({
           />
 
           <div className="notice">
-            Scale notes use the selected MIDI output. To play the selected Live instrument, route
-            a virtual MIDI port such as loopMIDI into Live and enable it as a track input.
+            Scale notes use the selected MIDI output. Create the OpenMachina loopback in Windows
+            MIDI Services and enable its B side as a track input in Live; the live surface uses the
+            same pair for keyboard and MPE notes.
           </div>
         </div>
       </Card>

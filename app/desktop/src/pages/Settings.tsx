@@ -69,13 +69,47 @@ export function Settings({
           </Field>
           <Field
             label="MIDI output"
-            hint="Target port for the standalone MIDI bridge."
+            hint="Target port for the standalone MIDI bridge only."
           >
             <input
               value={draft.midi_output_port}
               onChange={(event) => update({ ...draft, midi_output_port: event.target.value })}
             />
           </Field>
+          <Field
+            label="Keyboard output"
+            hint="Port for live keyboard and MPE notes. Point this at the loopback's A side."
+          >
+            <select
+              value={draft.keyboard_output_port}
+              onChange={(event) =>
+                update({ ...draft, keyboard_output_port: event.target.value })
+              }
+            >
+              {!bootstrap.midi_ports.includes(draft.keyboard_output_port) && (
+                <option value={draft.keyboard_output_port}>
+                  {draft.keyboard_output_port}
+                </option>
+              )}
+              {bootstrap.midi_ports.map((port) => (
+                <option key={port} value={port}>
+                  {port}
+                </option>
+              ))}
+            </select>
+          </Field>
+        </div>
+
+        <div className="notice">
+          Keyboard mode needs a loopback pair. Install Windows MIDI Services
+          Tools, then run once as administrator:
+          <code className="inline-command">
+            midi loopback create --root-name "OpenMachina Keyboard"
+            --unique-identifier OpenMachinaKeyboard --save-to-config
+          </code>
+          Enable <strong>Track</strong> and <strong>MPE</strong> on
+          <code>OpenMachina Keyboard (B)</code> in Live's MIDI preferences.
+          Restart the shell so the new port appears here.
         </div>
 
         <div className="vstack toggle-stack">

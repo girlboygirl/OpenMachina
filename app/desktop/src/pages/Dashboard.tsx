@@ -7,7 +7,7 @@ import type {
   PageId,
   SurfaceMode,
 } from "../types";
-import { BipolarMeter, Button, Meter } from "../components";
+import { BipolarMeter, Button, Meter, PressureDiagram } from "../components";
 import { volumeLabel } from "../volume";
 
 const WORKSPACE_LINKS: Array<{
@@ -179,7 +179,13 @@ export function Dashboard({
               ? liveStatus.running
                 ? `${liveStatus.page_name} ${liveStatus.page_position}/${liveStatus.page_count} · ${
                     liveStatus.track_name ?? "no track"
-                  } · bank ${liveStatus.bank_start + 1}`
+                  } · bank ${liveStatus.bank_start + 1}${
+                    liveStatus.keyboard?.active
+                      ? ` · ${liveStatus.keyboard.root} ${liveStatus.keyboard.layout}${
+                          liveStatus.keyboard.mpe ? " MPE" : ""
+                        }`
+                      : ""
+                  }`
                 : `${enabledPages} live pages configured`
               : midiStatus.running
                 ? `${midiStatus.profile || "MIDI profile"} · ${
@@ -187,6 +193,12 @@ export function Dashboard({
                   } · ${midiStatus.messages} messages`
                 : "Standalone control mappings for the MK3"}
           </p>
+
+          <PressureDiagram
+            compact
+            pressure={liveStatus.keyboard?.pressure_settings ?? bootstrap.live.keyboard.pressure}
+            probe={liveStatus.keyboard?.pressure ?? null}
+          />
 
           <div className="hstack">
             <Button

@@ -1,6 +1,13 @@
 import { useEffect, useState } from "react";
-import type { ChannelAction, ChannelSlot, LiveConfig, LivePageKind } from "../types";
-import { Button, Card, Empty, Field, Toggle } from "../components";
+import type {
+  ChannelAction,
+  ChannelSlot,
+  KeyboardLayout,
+  KeyboardSnapshot,
+  LiveConfig,
+  LivePageKind,
+} from "../types";
+import { Button, Card, Empty, Field, PressureDiagram, Toggle } from "../components";
 
 const actionLabel = (action: ChannelAction) => {
   switch (action.type) {
@@ -17,9 +24,13 @@ const actionLabel = (action: ChannelAction) => {
 
 export function LivePages({
   live,
+  keyboard,
+  defaultPressure,
   onSave,
 }: {
   live: LiveConfig;
+  keyboard?: KeyboardSnapshot | null;
+  defaultPressure: LiveConfig["keyboard"]["pressure"];
   onSave: (live: LiveConfig) => void;
 }) {
   const [draft, setDraft] = useState<LiveConfig>(live);
@@ -33,6 +44,16 @@ export function LivePages({
   const update = (next: LiveConfig) => {
     setDraft(next);
     setDirty(true);
+  };
+
+  const updatePressure = (patch: Partial<LiveConfig["keyboard"]["pressure"]>) => {
+    update({
+      ...draft,
+      keyboard: {
+        ...draft.keyboard,
+        pressure: { ...draft.keyboard.pressure, ...patch },
+      },
+    });
   };
 
   const updatePage = (index: number, patch: Partial<LiveConfig["pages"][number]>) => {
@@ -323,6 +344,276 @@ export function LivePages({
             </div>
           </div>
         </div>
+      </Card>
+
+      <Card title="Keyboard" subtitle="Pad keyboard and MPE defaults">
+        <div className="grid-2">
+          <div className="vstack">
+            <Field
+              label="Layout"
+              hint="The Keyboard button toggles chromatic and scale-fit on the MK3."
+            >
+              <select
+                value={draft.keyboard.layout}
+                onChange={(event) =>
+                  update({
+                    ...draft,
+                    keyboard: {
+                      ...draft.keyboard,
+                      layout: event.target.value as KeyboardLayout,
+                    },
+                  })
+                }
+              >
+                <option value="chromatic">Chromatic</option>
+                <option value="scale">Scale-fit</option>
+              </select>
+            </Field>
+            <Toggle
+              checked={draft.keyboard.mpe}
+              onChange={(mpe) =>
+                update({ ...draft, keyboard: { ...draft.keyboard, mpe } })
+              }
+              label="Start with MPE"
+              hint="Shift + Keyboard toggles MPE on the hardware. 15 voices, channel pressure."
+            />
+          </div>
+          <div className="vstack">
+            <Field
+              label="Touch strip CC"
+              hint="Global CC on the MPE master channel while keyboard mode is active."
+            >
+              <input
+                type="number"
+                min={0}
+                max={127}
+                value={draft.keyboard.touch_cc}
+                onChange={(event) =>
+                  update({
+                    ...draft,
+                    keyboard: {
+                      ...draft.keyboard,
+                      touch_cc: Number(event.target.value),
+                    },
+                  })
+                }
+              />
+            </Field>
+          </div>
+        </div>
+
+        <PressureDiagram
+          pressure={draft.keyboard.pressure}
+          probe={keyboard?.pressure ?? null}
+        />
+
+        <details className="advanced">
+          <summary>Pressure response</summary>
+          <div className="form-grid">
+            <Field
+              label="Slew amount"
+              hint="Maximum extra smoothing during the adaptive attack period."
+            >
+              <input
+                type="number"
+                min={0}
+                max={100}
+                value={draft.keyboard.pressure.slew_amount}
+                onChange={(event) =>
+                  updatePressure({ slew_amount: Number(event.target.value) })
+                }
+              />
+            </Field>
+            <Field
+              label="Adaptation time (ms)"
+              hint="How long the adaptive attack smoothing fades from full to off."
+            >
+              <input
+                type="number"
+                min={0}
+                max={1000}
+                value={draft.keyboard.pressure.adaptation_time_ms}
+                onChange={(event) =>
+                  updatePressure({
+                    adaptation_time_ms: Number(event.target.value),
+                  })
+                }
+              />
+            </Field>
+            <Field
+              label="Pressure sensitivity"
+              hint="How strongly pressure magnitude and deltas drive the attack slew."
+            >
+              <input
+                type="number"
+                min={0}
+                max={100}
+                value={draft.keyboard.pressure.pressure_sensitivity}
+                onChange={(event) =>
+                  updatePressure({
+                    pressure_sensitivity: Number(event.target.value),
+                  })
+                }
+              />
+            </Field>
+            <Field
+              label="Analysis window (ms)"
+              hint="Sliding window used to measure recent pressure deltas."
+            >
+              <input
+                type="number"
+                min={10}
+                max={500}
+                value={draft.keyboard.pressure.analysis_window_ms}
+                onChange={(event) =>
+                  updatePressure({
+                    analysis_window_ms: Number(event.target.value),
+                  })
+                }
+              />
+            </Field>
+            <Field
+              label="Curve"
+              hint="Base gamma. +34 was the musical default; -100 favours dynamics."
+            >
+              <input
+                type="number"
+                min={-100}
+                max={100}
+                value={draft.keyboard.pressure.curve}
+                onChange={(event) =>
+                  updatePressure({ curve: Number(event.target.value) })
+                }
+              />
+            </Field>
+            <Field
+              label="S-curve"
+              hint="-100 lifts the middle, +100 adds contrast around the middle."
+            >
+              <input
+                type="number"
+                min={-100}
+                max={100}
+                value={draft.keyboard.pressure.s_curve}
+                onChange={(event) =>
+                  updatePressure({ s_curve: Number(event.target.value) })
+                }
+              />
+            </Field>
+            <Field
+              label="Onset fade (ms)"
+              hint="Eases expression in after note-on instead of holding it at zero."
+            >
+              <input
+                type="number"
+                min={0}
+                max={120}
+                value={draft.keyboard.pressure.onset_fade_ms}
+                onChange={(event) =>
+                  updatePressure({ onset_fade_ms: Number(event.target.value) })
+                }
+              />
+            </Field>
+            <Field
+              label="Velocity window (ms)"
+              hint="Samples captured before note-on is sent. Shorter is snappier."
+            >
+              <input
+                type="number"
+                min={5}
+                max={40}
+                value={draft.keyboard.pressure.velocity_window_ms}
+                onChange={(event) =>
+                  updatePressure({
+                    velocity_window_ms: Number(event.target.value),
+                  })
+                }
+              />
+            </Field>
+            <Field
+              label="Hysteresis (%)"
+              hint="Release threshold below onset. Stops notes chattering."
+            >
+              <input
+                type="number"
+                min={0}
+                max={80}
+                value={draft.keyboard.pressure.hysteresis}
+                onChange={(event) =>
+                  updatePressure({ hysteresis: Number(event.target.value) })
+                }
+              />
+            </Field>
+            <Field
+              label="Smoothing (%)"
+              hint="50 is the lightest useful setting; higher values slew more."
+            >
+              <input
+                type="number"
+                min={50}
+                max={200}
+                value={draft.keyboard.pressure.smoothing}
+                onChange={(event) =>
+                  updatePressure({ smoothing: Number(event.target.value) })
+                }
+              />
+            </Field>
+            <Field
+              label="Baseline (%)"
+              hint="Tracks sensor resting force. 0 disables drift removal."
+            >
+              <input
+                type="number"
+                min={0}
+                max={100}
+                value={draft.keyboard.pressure.baseline_rate}
+                onChange={(event) =>
+                  updatePressure({ baseline_rate: Number(event.target.value) })
+                }
+              />
+            </Field>
+            <Field label="Dead zone" hint="Raw pressure change ignored while held.">
+              <input
+                type="number"
+                min={0}
+                max={200}
+                value={draft.keyboard.pressure.dead_zone}
+                onChange={(event) =>
+                  updatePressure({ dead_zone: Number(event.target.value) })
+                }
+              />
+            </Field>
+            <Field
+              label="Release tune"
+              hint="Scales the measured lift. -100 is softer, +100 is faster."
+            >
+              <input
+                type="number"
+                min={-100}
+                max={100}
+                value={draft.keyboard.pressure.release_tune}
+                onChange={(event) =>
+                  updatePressure({ release_tune: Number(event.target.value) })
+                }
+              />
+            </Field>
+          </div>
+          <span className="field-hint">
+            Press <strong>Settings</strong> on the MK3 in keyboard mode to open
+            this menu: k8 slew, k7 adaptation time, k6 sensitivity, k5 analysis
+            window, k4 S-curve, k3 hysteresis, k2 smoothing, k1 release tune.
+            Onset fade, curve, baseline and dead zone are shell-only.
+          </span>
+          <div className="hstack" style={{ marginTop: 8 }}>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => updatePressure(defaultPressure)}
+            >
+              Reset to default
+            </Button>
+          </div>
+        </details>
       </Card>
 
       <p className="page-note">

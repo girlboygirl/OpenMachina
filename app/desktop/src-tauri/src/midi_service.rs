@@ -8,6 +8,7 @@ use midir::{MidiOutput, MidiOutputConnection};
 use mk3_ableton::AbletonState;
 use mk3_config::Profile;
 use mk3_hardware::{DeviceEvent, Mk3Hid, Mk3Lock};
+use mk3_midi::keyboard::{ScaleDefinition, visual_index};
 use mk3_midi::{
     ControlTracker, MappingEngine, MidiMessage, pressure_to_velocity, validate_profile,
 };
@@ -289,8 +290,8 @@ fn status_snapshot(
 ) -> MidiStatus {
     let (scale_active, scale_label, scale_reason) = if scale_pads {
         match current_keyboard_scale(ableton_status) {
-            Ok(scale) => (true, Some(scale.label), None),
-            Err(reason) => (false, None, Some(reason.to_string())),
+            Ok(scale) => (true, Some(scale.label()), None),
+            Err(reason) => (false, None, Some(reason)),
         }
     } else {
         (
@@ -313,63 +314,39 @@ fn status_snapshot(
     }
 }
 
-#[derive(Debug, Clone)]
-struct KeyboardScale {
-    root: i32,
-    intervals: Vec<i32>,
-    label: String,
-}
-
 fn current_keyboard_scale(
     ableton_status: &Arc<Mutex<AbletonSnapshot>>,
-) -> std::result::Result<KeyboardScale, &'static str> {
+) -> std::result::Result<ScaleDefinition, String> {
     let snapshot = ableton_status
         .lock()
-        .map_err(|_| "Ableton state lock failed")?;
+        .map_err(|_| "Ableton state lock failed".to_string())?;
     let state = snapshot
         .state
         .as_ref()
-        .ok_or("Ableton state is unavailable")?;
-    keyboard_scale(state)
+        .ok_or_else(|| "Ableton state is unavailable".to_string())?;
+    keyboard_scale(state).map_err(str::to_string)
 }
 
-fn keyboard_scale(state: &AbletonState) -> std::result::Result<KeyboardScale, &'static str> {
-    if !state.scale_mode {
-        return Err("Live scale mode is off");
-    }
-    if state.scale_intervals.is_empty() {
-        return Err("Live scale has no intervals");
-    }
-    if state.devices.iter().any(|device| device.can_have_drum_pads) {
-        return Err("Drum Rack selected");
-    }
-    if !state.devices.iter().any(|device| device.device_type == 1) {
-        return Err("No MIDI instrument selected");
-    }
-    Ok(KeyboardScale {
-        root: state.root_note,
-        intervals: state.scale_intervals.clone(),
-        label: format!("{} {}", note_name(state.root_note), state.scale_name),
-    })
+fn keyboard_scale(state: &AbletonState) -> std::result::Result<ScaleDefinition, &'static str> {
+    let has_drum_rack = state.devices.iter().any(|device| device.can_have_drum_pads);
+    let has_instrument = state.devices.iter().any(|device| device.device_type == 1);
+    ScaleDefinition::from_parts(
+        state.scale_mode,
+        state.root_note,
+        &state.scale_name,
+        &state.scale_intervals,
+        has_drum_rack,
+        has_instrument,
+    )
 }
 
-fn note_name(root: i32) -> &'static str {
-    const NAMES: [&str; 12] = [
-        "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
-    ];
-    NAMES[root.rem_euclid(12) as usize]
-}
-
-fn scale_note_for_pad(pad: u8, scale: &KeyboardScale) -> u8 {
-    let degree = pad as usize % scale.intervals.len();
-    let octave = pad as usize / scale.intervals.len();
-    let note = 60 + scale.root + (octave as i32 * 12) + scale.intervals[degree];
-    note.clamp(0, 127) as u8
+fn scale_note_for_pad(pad: u8, scale: &ScaleDefinition) -> u8 {
+    scale.note_for_degree(visual_index(pad)).clamp(0, 127) as u8
 }
 
 fn release_pad_notes(output: &mut MidiOutputConnection, notes: &mut [Option<u8>; 16]) {
     for note in notes.iter_mut().filter_map(Option::take) {
-        let _ = output.send(&MidiMessage::note_off(1, note).bytes);
+        let _ = output.send(MidiMessage::note_off(1, note).as_slice());
     }
 }
 
@@ -387,8 +364,8 @@ fn set_keyboard_led(hid: &Mk3Hid, config: &ControllerConfig, active: bool) -> Re
 
 fn all_notes_off(output: &mut MidiOutputConnection) {
     for channel in 1..=16 {
-        let _ = output.send(&MidiMessage::control_change(channel, 123, 0).bytes);
-        let _ = output.send(&MidiMessage::control_change(channel, 120, 0).bytes);
+        let _ = output.send(MidiMessage::control_change(channel, 123, 0).as_slice());
+        let _ = output.send(MidiMessage::control_change(channel, 120, 0).as_slice());
     }
 }
 
@@ -417,7 +394,7 @@ fn connect_output(name_fragment: &str) -> Result<(MidiOutputConnection, String)>
 
 fn send(output: &mut MidiOutputConnection, message: MidiMessage) -> Result<()> {
     output
-        .send(&message.bytes)
+        .send(message.as_slice())
         .map_err(|error| anyhow!("MIDI send failed: {error}"))
 }
 
@@ -457,10 +434,10 @@ mod tests {
     #[test]
     fn maps_pads_through_the_scale() {
         let scale = keyboard_scale(&state(true, vec![device(1, false)])).unwrap();
-        assert_eq!(scale.label, "C Major");
-        assert_eq!(scale_note_for_pad(0, &scale), 60);
-        assert_eq!(scale_note_for_pad(7, &scale), 72);
-        assert_eq!(scale_note_for_pad(15, &scale), 86);
+        assert_eq!(scale.label(), "C Major");
+        assert_eq!(scale_note_for_pad(12, &scale), 60);
+        assert_eq!(scale_note_for_pad(0, &scale), 81);
+        assert_eq!(scale_note_for_pad(15, &scale), 65);
     }
 
     #[test]

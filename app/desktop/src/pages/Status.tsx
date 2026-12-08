@@ -1,4 +1,4 @@
-import type { AbletonSnapshot, AudioState, Bootstrap } from "../types";
+import type { AbletonSnapshot, AudioState, Bootstrap, LiveSnapshot } from "../types";
 import { Button, Empty } from "../components";
 
 type Tone = "good" | "warn" | "bad";
@@ -30,6 +30,7 @@ export function Status({
   bootstrap,
   ableton,
   audioStatus,
+  liveStatus,
   onRefresh,
   onLedTest,
   onDisplayTest,
@@ -37,6 +38,7 @@ export function Status({
   bootstrap: Bootstrap;
   ableton: AbletonSnapshot | null;
   audioStatus: AudioState;
+  liveStatus: LiveSnapshot;
   onRefresh: () => void;
   onLedTest: (mode: "all" | "off") => void;
   onDisplayTest: (pattern: "amber" | "white" | "off") => void;
@@ -200,6 +202,20 @@ export function Status({
             <dd>
               {bootstrap.settings.display_fps} fps /{" "}
               {bootstrap.settings.display_font}
+            </dd>
+            <dt>Keyboard</dt>
+            <dd>
+              {liveStatus.keyboard?.error ??
+                (liveStatus.keyboard?.active
+                  ? `${liveStatus.keyboard.root} · ${liveStatus.keyboard.layout}${
+                      liveStatus.keyboard.mpe ? " · MPE" : ""
+                    }`
+                  : "Clip mode")}
+            </dd>
+            <dt>Keyboard out</dt>
+            <dd>
+              {liveStatus.keyboard?.output_port ??
+                bootstrap.settings.keyboard_output_port}
             </dd>
           </dl>
         </section>

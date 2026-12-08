@@ -131,7 +131,6 @@ The full page/control acceptance test passed on hardware with a populated set
 
 ## Not yet implemented
 
-- Display hotplug recovery inside the live command
 - Mapping profiles for the live control surface (the mapping is currently
   code-defined)
 - Configurable fonts and page layouts in the desktop shell

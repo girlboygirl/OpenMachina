@@ -1,15 +1,15 @@
-//! Display command-stream encoders for the two 480x272 RGB565 screens.
+﻿//! Display command-stream encoders for the two 480x272 RGB565 screens.
 //!
 //! Two layouts exist in the public research:
 //!
-//! * [`DisplayFormat::Legacy16`] — 16-byte header, 4-byte command chunks. This
+//! * [`DisplayFormat::Legacy16`] â€” 16-byte header, 4-byte command chunks. This
 //!   is the layout used by the working `ni-controllers-lib` display test and is
 //!   the first format the hardware lab tries.
-//! * [`DisplayFormat::Padded32`] — 32-byte header, 8-byte command chunks, as
-//!   documented by `openmk3`/the cabl Mk3 notes. Kept as a second experiment.
+//! * [`DisplayFormat::Padded32`] â€” 32-byte header, 8-byte command chunks, as
+//!   documented by `openmk3`/the cabl Mk3 notes. Retained as an alternative format.
 //!
 //! Both are sent as one bulk transfer to interface 5, endpoint `0x04`. The
-//! hardware lab will determine which firmware accepts which layout.
+//! Both formats are supported; Legacy16 is the default used by the hardware lab.
 
 use crate::{DISPLAY_HEIGHT, DISPLAY_WIDTH, ProtoError};
 

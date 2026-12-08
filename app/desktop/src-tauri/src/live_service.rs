@@ -9,7 +9,10 @@ use std::time::Duration;
 use anyhow::{Context, Result, anyhow};
 use mk3_ableton::{AbletonCommand, AbletonState};
 use mk3_audio::AudioState;
-use mk3_live::{AbletonBridge, LedColors, LiveConfig, LiveSnapshot, LiveStatusSink, RunOptions};
+use mk3_live::{
+    AbletonBridge, KeyboardPrefsSink, LedColors, LiveConfig, LiveSnapshot, LiveStatusSink,
+    RunOptions,
+};
 use tauri::{AppHandle, Emitter};
 
 use crate::ableton_service::AbletonSnapshot;
@@ -19,6 +22,7 @@ struct ServiceBridge {
     commands: Sender<AbletonCommand>,
     status: Arc<Mutex<AbletonSnapshot>>,
     seen_state: AtomicU64,
+    seen_meters: AtomicU64,
 }
 
 impl ServiceBridge {
@@ -27,6 +31,7 @@ impl ServiceBridge {
             commands,
             status,
             seen_state: AtomicU64::new(0),
+            seen_meters: AtomicU64::new(0),
         }
     }
 }
@@ -45,6 +50,16 @@ impl AbletonBridge for ServiceBridge {
         }
         self.seen_state.store(snapshot.state_seq, Ordering::Relaxed);
         snapshot.state.clone()
+    }
+
+    fn take_meters(&self) -> Option<Vec<f32>> {
+        let snapshot = self.status.lock().ok()?;
+        if snapshot.meter_seq <= self.seen_meters.load(Ordering::Relaxed) {
+            return None;
+        }
+        self.seen_meters
+            .store(snapshot.meter_seq, Ordering::Relaxed);
+        Some(snapshot.meters.clone())
     }
 }
 
@@ -74,6 +89,7 @@ impl LiveService {
         live: LiveConfig,
         ableton_commands: Sender<AbletonCommand>,
         inputs: LiveInputs,
+        live_path: PathBuf,
     ) -> Self {
         let LiveInputs {
             ableton_status,
@@ -86,6 +102,15 @@ impl LiveService {
         let ableton_ready = ableton_status.clone();
         let bridge = Arc::new(ServiceBridge::new(ableton_commands, ableton_status));
         let fps = settings.display_fps;
+        let keyboard_output = settings.keyboard_output_port.clone();
+        let keyboard_prefs: KeyboardPrefsSink = {
+            let live = live.clone();
+            Arc::new(move |keyboard| {
+                let mut config = live.clone();
+                config.keyboard = keyboard;
+                crate::config::save_json(&live_path, &config)
+            })
+        };
         let font_bytes = match load_font(&settings.display_font) {
             Ok(font_bytes) => font_bytes,
             Err(error) => {
@@ -132,6 +157,8 @@ impl LiveService {
                         audio_state: Some(audio_status.clone()),
                         led_colors: led_colors.clone(),
                         on_status: Some(sink.clone()),
+                        keyboard_output: Some(keyboard_output.clone()),
+                        keyboard_prefs: Some(keyboard_prefs.clone()),
                     };
                     match mk3_live::run(bridge.clone(), live.clone(), options) {
                         Ok(()) => {

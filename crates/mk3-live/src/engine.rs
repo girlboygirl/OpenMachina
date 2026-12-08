@@ -9,7 +9,7 @@
 
 use std::collections::BTreeMap;
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
@@ -17,7 +17,8 @@ use mk3_ableton::{AbletonCommand, AbletonState, DeviceState, ParameterState};
 use mk3_audio::AudioState;
 use mk3_display::Canvas;
 use mk3_hardware::{DeviceEvent, Mk3Display, Mk3Hid, Mk3Lock};
-use mk3_midi::{ControlTracker, InputEvent};
+use mk3_midi::keyboard::note_label;
+use mk3_midi::{ControlTracker, InputEvent, MidiMessage};
 use mk3_palette as palette;
 use mk3_protocol::{
     ColorRgb, ControllerConfig, DISPLAY_WIDTH, DisplayFormat, DisplayId, blank_button_leds,
@@ -26,6 +27,7 @@ use mk3_protocol::{
 
 use crate::bridge::AbletonBridge;
 use crate::config::{ChannelAction, LiveConfig, LivePageKind, MAX_SEND_INDEX};
+use crate::keyboard::{KeyboardController, KeyboardPrefsSink};
 use crate::status::{LiveSnapshot, LiveStatusSink};
 
 const BG: u16 = palette::BG.rgb565();
@@ -45,6 +47,8 @@ const SEND_STEP: f64 = 0.001;
 const PARAMETER_STEP: f64 = 0.002;
 const FLUSH_INTERVAL: Duration = Duration::from_millis(100);
 const STATUS_INTERVAL: Duration = Duration::from_millis(500);
+const DISPLAY_RETRY: Duration = Duration::from_secs(1);
+const LED_RETRY: Duration = Duration::from_secs(1);
 // Metering screens render at 60 fps now that track meters arrive at ~60 Hz.
 const METER_FPS: u32 = 60;
 const ENCODER_CELLS: usize = 8;
@@ -55,17 +59,12 @@ const DEVICE_TOGGLE_HOLD: Duration = Duration::from_millis(500);
 
 /// Live mixer-volume fader positions for -70 dB through +6 dB in 1 dB steps.
 /// Derived from Live's own `M4L.api.dB2Value` table, inverted into fader positions.
-const VOLUME_FADER_STEPS: [f32; 77] = [
-    0.000000, 0.002778, 0.005556, 0.008333, 0.011322, 0.014626, 0.017930, 0.021522, 0.025598,
-    0.029674, 0.034894, 0.040217, 0.045652, 0.051111, 0.056667, 0.062273, 0.067955, 0.073721,
-    0.079535, 0.085476, 0.091463, 0.097561, 0.103750, 0.110000, 0.116410, 0.122895, 0.129474,
-    0.136216, 0.143056, 0.150000, 0.157143, 0.164412, 0.171818, 0.179394, 0.187188, 0.195161,
-    0.203333, 0.211724, 0.220357, 0.229286, 0.238518, 0.248077, 0.258000, 0.268333, 0.279130,
-    0.290476, 0.302500, 0.315263, 0.328889, 0.343750, 0.360000, 0.378461, 0.400000, 0.425000,
-    0.450000, 0.475000, 0.500000, 0.525000, 0.550000, 0.575000, 0.600000, 0.625000, 0.650000,
-    0.675000, 0.700000, 0.725000, 0.750000, 0.775000, 0.800000, 0.825000, 0.850000, 0.875000,
-    0.900000, 0.925000, 0.950000, 0.975000, 1.000000,
-];
+fn fader_steps() -> &'static [f32] {
+    static STEPS: OnceLock<Vec<f32>> = OnceLock::new();
+    STEPS.get_or_init(|| {
+        serde_json::from_str(include_str!("../../../design/volume.json")).unwrap_or_default()
+    })
+}
 
 /// Colours used for the addressed group buttons and clip pads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -100,6 +99,8 @@ pub struct RunOptions {
     pub audio_state: Option<Arc<Mutex<AudioState>>>,
     pub led_colors: Arc<Mutex<LedColors>>,
     pub on_status: Option<LiveStatusSink>,
+    pub keyboard_output: Option<String>,
+    pub keyboard_prefs: Option<KeyboardPrefsSink>,
 }
 
 impl Default for RunOptions {
@@ -113,6 +114,8 @@ impl Default for RunOptions {
             audio_state: None,
             led_colors: Arc::new(Mutex::new(LedColors::default())),
             on_status: None,
+            keyboard_output: None,
+            keyboard_prefs: None,
         }
     }
 }
@@ -290,6 +293,7 @@ pub fn run(bridge: Arc<dyn AbletonBridge>, live: LiveConfig, options: RunOptions
     let hid = Mk3Hid::open().context("Maschine MK3 HID collection not found")?;
     let reader = hid.spawn_reader(config.clone(), options.stop.clone())?;
     let mut leds_ok = true;
+    let mut last_led_attempt = Instant::now() - LED_RETRY;
     let mut last_error: Option<String> = None;
 
     let mut display = if options.no_display {
@@ -303,6 +307,7 @@ pub fn run(bridge: Arc<dyn AbletonBridge>, live: LiveConfig, options: RunOptions
             }
         }
     };
+    let mut last_display_attempt = Instant::now();
     let mut left = match options.font_bytes.as_deref() {
         Some(font_bytes) => Canvas::mk3_with_font(font_bytes)
             .map_err(|_| anyhow::anyhow!("invalid display font"))?,
@@ -318,6 +323,11 @@ pub fn run(bridge: Arc<dyn AbletonBridge>, live: LiveConfig, options: RunOptions
     let mut have_state = false;
     let mut hardware_connected = true;
     let mut view = ViewState::new(&live);
+    let mut keyboard = KeyboardController::new(
+        options.keyboard_output.clone(),
+        live.keyboard.clone(),
+        options.keyboard_prefs.clone(),
+    );
     let mut last_selected_track = i32::MIN;
     let mut last_encoder = Instant::now() - Duration::from_secs(1);
     let mut pending = PendingMixer::default();
@@ -335,6 +345,7 @@ pub fn run(bridge: Arc<dyn AbletonBridge>, live: LiveConfig, options: RunOptions
         &state,
         have_state,
         hardware_connected,
+        &keyboard,
         last_error.as_deref(),
     );
 
@@ -387,6 +398,15 @@ pub fn run(bridge: Arc<dyn AbletonBridge>, live: LiveConfig, options: RunOptions
                 last_selected_track = state.selected_track;
                 view.sync_to_track(state.selected_track, live.mixer_bank_size);
             }
+            let keyboard_messages = keyboard.sync_state(&state);
+            send_keyboard(&mut keyboard, keyboard_messages, &mut last_error);
+            if let Some(error) = keyboard.error().map(str::to_string) {
+                last_error = Some(error);
+            }
+        }
+
+        if have_state && let Some(values) = bridge.take_meters() {
+            state.apply_meters(&values);
         }
 
         while let Ok(event) = reader.events.try_recv() {
@@ -397,6 +417,9 @@ pub fn run(bridge: Arc<dyn AbletonBridge>, live: LiveConfig, options: RunOptions
                 }
                 DeviceEvent::Controls(frame) => {
                     for input in tracker.update_controls(&frame) {
+                        if handle_keyboard(&mut keyboard, &input, &mut last_error) {
+                            continue;
+                        }
                         if matches!(&input, InputEvent::Encoder { .. }) {
                             last_encoder = Instant::now();
                         }
@@ -412,6 +435,9 @@ pub fn run(bridge: Arc<dyn AbletonBridge>, live: LiveConfig, options: RunOptions
                 }
                 DeviceEvent::Pads(report) => {
                     for input in tracker.update_pads(&report) {
+                        if handle_keyboard(&mut keyboard, &input, &mut last_error) {
+                            continue;
+                        }
                         handle_input(
                             bridge.as_ref(),
                             &live,
@@ -437,6 +463,9 @@ pub fn run(bridge: Arc<dyn AbletonBridge>, live: LiveConfig, options: RunOptions
             break;
         }
 
+        let keyboard_messages = keyboard.tick(Instant::now());
+        send_keyboard(&mut keyboard, keyboard_messages, &mut last_error);
+
         if last_flush.elapsed() >= FLUSH_INTERVAL {
             flush_mixer(bridge.as_ref(), &mut pending, &state, &live, &view)?;
             last_flush = Instant::now();
@@ -450,6 +479,23 @@ pub fn run(bridge: Arc<dyn AbletonBridge>, live: LiveConfig, options: RunOptions
         let render_period = Duration::from_secs_f32(1.0 / render_fps as f32);
         if last_render.elapsed() >= render_period {
             last_render = Instant::now();
+            if display.is_none()
+                && !options.no_display
+                && last_display_attempt.elapsed() >= DISPLAY_RETRY
+            {
+                last_display_attempt = Instant::now();
+                match Mk3Display::open() {
+                    Ok(reconnected) => {
+                        display = Some(reconnected);
+                        left.invalidate();
+                        right.invalidate();
+                        last_error = None;
+                    }
+                    Err(error) => {
+                        last_error = Some(format!("Display unavailable: {error:#}"));
+                    }
+                }
+            }
             let audio = options
                 .audio_state
                 .as_ref()
@@ -462,6 +508,7 @@ pub fn run(bridge: Arc<dyn AbletonBridge>, live: LiveConfig, options: RunOptions
                 have_state,
                 &live,
                 audio.as_ref(),
+                &keyboard,
             );
             if let Some(active) = display.as_ref() {
                 let result = send_updates(active, DisplayId::Left, &mut left)
@@ -469,24 +516,34 @@ pub fn run(bridge: Arc<dyn AbletonBridge>, live: LiveConfig, options: RunOptions
                 if let Err(error) = result {
                     last_error = Some(format!("Display lost: {error:#}"));
                     display = None;
+                    last_display_attempt = Instant::now();
                 }
             }
-            if leds_ok {
+            if leds_ok || last_led_attempt.elapsed() >= LED_RETRY {
                 let led_colors = options
                     .led_colors
                     .lock()
                     .map(|colors| *colors)
                     .unwrap_or_default();
-                if let Err(error) =
-                    update_leds(&hid, &config, &state, have_state, &view, &live, led_colors)
-                {
+                let blink = (started.elapsed().as_millis() / 500) % 2 == 0;
+                if let Err(error) = update_leds(
+                    &hid, &config, &state, have_state, &view, &live, led_colors, &keyboard, blink,
+                ) {
                     last_error = Some(format!("LED update failed: {error:#}"));
                     leds_ok = false;
+                    last_led_attempt = Instant::now();
+                } else {
+                    leds_ok = true;
                 }
             }
         }
 
-        if last_status.elapsed() >= STATUS_INTERVAL {
+        let status_interval = if keyboard.active() {
+            Duration::from_millis(33)
+        } else {
+            STATUS_INTERVAL
+        };
+        if last_status.elapsed() >= status_interval {
             last_status = Instant::now();
             publish_status(
                 &options,
@@ -495,6 +552,7 @@ pub fn run(bridge: Arc<dyn AbletonBridge>, live: LiveConfig, options: RunOptions
                 &state,
                 have_state,
                 hardware_connected,
+                &keyboard,
                 last_error.as_deref(),
             );
         }
@@ -502,6 +560,8 @@ pub fn run(bridge: Arc<dyn AbletonBridge>, live: LiveConfig, options: RunOptions
         std::thread::sleep(Duration::from_millis(5));
     }
     flush_mixer(bridge.as_ref(), &mut pending, &state, &live, &view)?;
+    let keyboard_messages = keyboard.shutdown();
+    send_keyboard(&mut keyboard, keyboard_messages, &mut last_error);
     // Do not leave transport/group/pad LEDs stuck on after the process exits.
     let led_colors = options
         .led_colors
@@ -516,6 +576,8 @@ pub fn run(bridge: Arc<dyn AbletonBridge>, live: LiveConfig, options: RunOptions
         &ViewState::new(&live),
         &live,
         led_colors,
+        &keyboard,
+        false,
     );
     if let Some(sink) = &options.on_status {
         let mut snapshot = LiveSnapshot::stopped();
@@ -528,6 +590,7 @@ pub fn run(bridge: Arc<dyn AbletonBridge>, live: LiveConfig, options: RunOptions
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn publish_status(
     options: &RunOptions,
     live: &LiveConfig,
@@ -535,6 +598,7 @@ fn publish_status(
     state: &AbletonState,
     have_state: bool,
     hardware_connected: bool,
+    keyboard: &KeyboardController,
     error: Option<&str>,
 ) {
     let Some(sink) = &options.on_status else {
@@ -557,8 +621,38 @@ fn publish_status(
         focus: view.focus,
         device_index: view.device,
         device_name: device.map(|device| device.name.clone()),
+        keyboard: Some(keyboard.snapshot()),
         error: error.map(str::to_string),
     });
+}
+
+/// Run the keyboard interceptor and forward any messages it produced.
+///
+/// Returns true when the event belonged to keyboard mode and the page handler
+/// must not see it. MIDI failures are reported but never stop the surface.
+fn handle_keyboard(
+    keyboard: &mut KeyboardController,
+    input: &InputEvent,
+    last_error: &mut Option<String>,
+) -> bool {
+    let Some(messages) = keyboard.handle(input) else {
+        return false;
+    };
+    send_keyboard(keyboard, messages, last_error);
+    true
+}
+
+fn send_keyboard(
+    keyboard: &mut KeyboardController,
+    messages: Vec<MidiMessage>,
+    last_error: &mut Option<String>,
+) {
+    for message in messages {
+        if let Err(error) = keyboard.send(message) {
+            *last_error = Some(format!("{error:#}"));
+            break;
+        }
+    }
 }
 
 fn handle_input(
@@ -675,7 +769,9 @@ fn handle_input(
                     until: Instant::now() + DEVICE_TOGGLE_HOLD,
                 });
             } else if name == "scene" {
-                bridge.send(AbletonCommand::LaunchScene { scene: 0 })?;
+                if let Ok(scene) = usize::try_from(state.selected_scene) {
+                    bridge.send(AbletonCommand::LaunchScene { scene })?;
+                }
             }
         }
         InputEvent::Pad { pad, pressed, .. } if pressed => {
@@ -937,6 +1033,7 @@ fn set_led_slot(buttons: &mut [u8; mk3_protocol::BUTTON_LED_SLOTS], addr: usize,
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn update_leds(
     hid: &Mk3Hid,
     config: &ControllerConfig,
@@ -945,8 +1042,12 @@ fn update_leds(
     view: &ViewState,
     live: &LiveConfig,
     led_colors: LedColors,
+    keyboard: &KeyboardController,
+    blink: bool,
 ) -> Result<()> {
-    let buttons = build_button_leds(config, state, have_state, view, live, led_colors)?;
+    let buttons = build_button_leds(
+        config, state, have_state, view, live, led_colors, keyboard, blink,
+    )?;
     hid.set_button_leds(&buttons)?;
 
     let red = config.nearest_palette_index(led_colors.pad_recording);
@@ -954,7 +1055,24 @@ fn update_leds(
     let green = config.nearest_palette_index(led_colors.pad_playing);
 
     let mut pads = [0u8; mk3_protocol::PAD_COUNT];
-    if have_state && let Some(track) = state.selected_track() {
+    if keyboard.active() {
+        let root = palette_level(config, led_colors.group_active, 3);
+        let key = palette_level(config, led_colors.group_inactive, 1);
+        let root_class = keyboard.root_note() % 12;
+        for (pad, led) in pads.iter_mut().enumerate() {
+            let note = keyboard.note_for_pad(pad as u8);
+            let is_root = note % 12 == root_class;
+            *led = match keyboard.pad_level(pad as u8) {
+                Some(_) if is_root => root,
+                Some(level) => {
+                    let brightness = (1 + u16::from(level) * 2 / 127).min(3) as u8;
+                    palette_level(config, led_colors.group_active, brightness)
+                }
+                None if is_root => root,
+                None => key,
+            };
+        }
+    } else if have_state && let Some(track) = state.selected_track() {
         for (slot, clip) in track.clips.iter().take(pads.len()).enumerate() {
             pads[slot] = if clip.is_playing {
                 green
@@ -971,6 +1089,13 @@ fn update_leds(
     Ok(())
 }
 
+/// Pick one of the four brightness steps in a palette hue block.
+fn palette_level(config: &ControllerConfig, color: ColorRgb, level: u8) -> u8 {
+    let base = config.nearest_palette_index(color) & !3;
+    base + level.min(3)
+}
+
+#[allow(clippy::too_many_arguments)]
 fn build_button_leds(
     config: &ControllerConfig,
     state: &AbletonState,
@@ -978,10 +1103,41 @@ fn build_button_leds(
     view: &ViewState,
     live: &LiveConfig,
     led_colors: LedColors,
+    keyboard: &KeyboardController,
+    blink: bool,
 ) -> Result<[u8; mk3_protocol::BUTTON_LED_SLOTS]> {
     let green = config.nearest_palette_index(led_colors.group_active);
     let green_dim = config.nearest_palette_index(led_colors.group_inactive);
     let mut buttons = blank_button_leds();
+
+    let keyboard_led = if !keyboard.active() {
+        PAGE_LED_DIM
+    } else if keyboard.mpe() {
+        if blink { 63 } else { 8 }
+    } else if keyboard.layout() == mk3_midi::keyboard::KeyboardLayout::Scale {
+        40
+    } else {
+        63
+    };
+    set_named_button_led(&mut buttons, config, "keyboard", keyboard_led)?;
+    set_named_button_led(
+        &mut buttons,
+        config,
+        "padMode",
+        if keyboard.active() { 0 } else { 63 },
+    )?;
+    set_named_button_led(
+        &mut buttons,
+        config,
+        "settings",
+        if keyboard.settings_open() {
+            63
+        } else if keyboard.active() {
+            PAGE_LED_DIM
+        } else {
+            0
+        },
+    )?;
 
     // Page buttons stay dimly visible while another page is active.
     // Slot 4 is the physical Mixer LED; slot 2 is Plugin, slot 1 is Channel.
@@ -1189,6 +1345,7 @@ fn send_updates(display: &Mk3Display, id: DisplayId, canvas: &mut Canvas) -> Res
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw_state(
     left: &mut Canvas,
     right: &mut Canvas,
@@ -1197,11 +1354,30 @@ fn draw_state(
     have_state: bool,
     live: &LiveConfig,
     audio: Option<&AudioState>,
+    keyboard: &KeyboardController,
 ) {
     left.clear(BG);
     right.clear(BG);
     left.fill_rect(0, 0, DISPLAY_WIDTH as i32, 44, PANEL);
     right.fill_rect(0, 0, DISPLAY_WIDTH as i32, 44, PANEL);
+
+    if keyboard.active() {
+        if keyboard.settings_open() {
+            draw_keyboard_settings_screen(left, right, keyboard, have_state);
+            let cells = keyboard_setting_cells(keyboard, Instant::now());
+            let (left_cells, right_cells) = cells.split_at(4);
+            draw_encoder_strip(left, left_cells, 4, 198);
+            draw_encoder_strip(right, right_cells, 4, 198);
+        } else {
+            draw_keyboard_screen(left, right, keyboard, have_state);
+            let cells = build_cells(state, view, live);
+            let (left_cells, right_cells) = cells.split_at(4);
+            draw_encoder_strip(left, left_cells, 4, 198);
+            draw_encoder_strip(right, right_cells, 4, 198);
+        }
+        return;
+    }
+
     let left_header = match (view.page, view.mixer_screen) {
         (LivePageKind::Mixer, MixerScreen::Levels) => "LOUDNESS",
         (LivePageKind::Mixer, MixerScreen::Spectrum) => "SPECTRUM L",
@@ -1240,6 +1416,7 @@ fn draw_state(
     if !have_state {
         left.draw_text("WAITING FOR ABLETON", 40, 120, 2, YELLOW);
         right.draw_text("Select OpenMachina Remote Script", 28, 120, 2, GRAY);
+        draw_keyboard_error(left, keyboard);
         return;
     }
 
@@ -1263,6 +1440,153 @@ fn draw_state(
             }
         },
     }
+    draw_keyboard_error(left, keyboard);
+}
+
+fn draw_keyboard_error(canvas: &mut Canvas, keyboard: &KeyboardController) {
+    if let Some(error) = keyboard.error() {
+        canvas.draw_text(&truncate(error, 56), 18, 176, 1, RED);
+    }
+}
+
+fn draw_keyboard_screen(
+    left: &mut Canvas,
+    right: &mut Canvas,
+    keyboard: &KeyboardController,
+    have_state: bool,
+) {
+    left.draw_text("KEYBOARD", 16, 10, 3, WHITE);
+    let layout = if keyboard.layout() == mk3_midi::keyboard::KeyboardLayout::Scale {
+        "SCALE"
+    } else {
+        "CHROMATIC"
+    };
+    right.draw_text(
+        &format!("{} · {layout}", keyboard.root_label()),
+        16,
+        12,
+        2,
+        WHITE,
+    );
+    if keyboard.mpe() {
+        right.draw_text("MPE", 430, 14, 1, CYAN);
+    }
+
+    let root_class = keyboard.root_note() % 12;
+    for row in 0..4i32 {
+        for column in 0..4i32 {
+            let pad = (row * 4 + column) as u8;
+            let x = 4 + column * 118;
+            let y = 52 + row * 34;
+            let note = keyboard.note_for_pad(pad);
+            let is_root = note % 12 == root_class;
+            left.fill_rect(x, y, 112, 30, PANEL);
+            left.fill_rect(x, y, 112, 1, BORDER);
+            if is_root {
+                left.fill_rect(x, y, 3, 30, GREEN);
+            }
+            left.draw_text(
+                &note_label(i32::from(note)),
+                x + 8,
+                y + 8,
+                2,
+                if is_root { WHITE } else { GRAY },
+            );
+        }
+    }
+
+    right.draw_text(
+        if have_state { "LIVE" } else { "OFFLINE" },
+        400,
+        52,
+        1,
+        if have_state { GREEN } else { YELLOW },
+    );
+    draw_keyboard_detail(right, 56, "ROOT", &keyboard.root_label());
+    let scale = keyboard
+        .scale_label()
+        .unwrap_or_else(|| "unavailable".to_string());
+    draw_keyboard_detail(right, 80, "SCALE", &truncate(&scale, 26));
+    draw_keyboard_detail(right, 104, "TOUCH", &format!("CC {}", keyboard.touch_cc()));
+    draw_keyboard_detail(
+        right,
+        128,
+        "OUT",
+        keyboard.output_name().unwrap_or("not connected"),
+    );
+    draw_keyboard_detail(
+        right,
+        152,
+        "VOICES",
+        &format!("{}/15", keyboard.voice_count()),
+    );
+    if let Some(error) = keyboard.error() {
+        right.draw_text(&truncate(error, 52), 18, 176, 1, RED);
+    }
+}
+
+fn draw_keyboard_settings_screen(
+    left: &mut Canvas,
+    right: &mut Canvas,
+    keyboard: &KeyboardController,
+    have_state: bool,
+) {
+    left.draw_text("KEYBOARD SETTINGS", 16, 10, 3, WHITE);
+    right.draw_text("ATTACK SLEW · DEFAULT", 16, 12, 2, WHITE);
+    if !have_state {
+        right.draw_text("OFFLINE", 416, 14, 1, YELLOW);
+    }
+    let pressure = keyboard.pressure_settings();
+    let rows = [
+        ("SLEW", format!("{}", pressure.slew_amount), "k8"),
+        ("TIME", format!("{}ms", pressure.adaptation_time_ms), "k7"),
+        ("SENS", format!("{}", pressure.pressure_sensitivity), "k6"),
+        ("WINDOW", format!("{}ms", pressure.analysis_window_ms), "k5"),
+        ("S-CURVE", format!("{:+.0}", pressure.s_curve), "k4"),
+        ("HYST", format!("{}%", pressure.hysteresis), "k3"),
+        ("SMOOTH", format!("{}%", pressure.smoothing), "k2"),
+        ("REL", format!("{:+.0}", pressure.release_tune), "k1"),
+    ];
+    for (index, (label, value, encoder)) in rows.iter().enumerate() {
+        let y = 52 + index as i32 * 17;
+        left.draw_text(label, 18, y, 1, WHITE);
+        left.draw_text(value, 240, y, 1, WHITE);
+        left.draw_text(encoder, 430, y, 1, CYAN);
+    }
+
+    right.draw_text("SHELL ONLY", 18, 54, 1, GREEN);
+    for (index, line) in [
+        format!("CURVE     {:+.0}", pressure.curve),
+        format!("FADE      {}ms", pressure.onset_fade_ms),
+        format!("BASELINE  {}%", pressure.baseline_rate),
+        format!("DEAD      {}", pressure.dead_zone),
+        String::new(),
+        "SETTINGS closes.".to_string(),
+    ]
+    .iter()
+    .enumerate()
+    {
+        right.draw_text(line, 18, 76 + index as i32 * 14, 1, GRAY);
+    }
+}
+
+fn draw_keyboard_detail(canvas: &mut Canvas, y: i32, label: &str, value: &str) {
+    canvas.draw_text(label, 18, y, 1, GRAY);
+    canvas.draw_text(&truncate(value, 40), 110, y, 1, WHITE);
+}
+
+fn keyboard_setting_cells(
+    keyboard: &KeyboardController,
+    now: Instant,
+) -> [EncoderCell; ENCODER_CELLS] {
+    keyboard.setting_views(now).map(|view| EncoderCell {
+        label: view.label.to_string(),
+        value: view.value,
+        fraction: view.fraction.clamp(0.0, 1.0),
+        active: view.active,
+        focused: view.focused,
+        color: if view.focused { YELLOW } else { CYAN },
+    })
 }
 
 #[derive(Clone)]
@@ -1712,17 +2036,18 @@ fn volume_db(value: f64) -> f64 {
         return f64::NEG_INFINITY;
     }
     let value = value.clamp(0.0, 1.0) as f32;
-    match VOLUME_FADER_STEPS.binary_search_by(|probe| {
+    let steps = fader_steps();
+    match steps.binary_search_by(|probe| {
         probe
             .partial_cmp(&value)
             .unwrap_or(std::cmp::Ordering::Equal)
     }) {
         Ok(index) => index as f64 - 70.0,
         Err(0) => f64::NEG_INFINITY,
-        Err(index) if index >= VOLUME_FADER_STEPS.len() => 6.0,
+        Err(index) if index >= steps.len() => 6.0,
         Err(index) => {
-            let lower = VOLUME_FADER_STEPS[index - 1] as f64;
-            let upper = VOLUME_FADER_STEPS[index] as f64;
+            let lower = steps[index - 1] as f64;
+            let upper = steps[index] as f64;
             let span = upper - lower;
             let fraction = if span > 0.0 {
                 (f64::from(value) - lower) / span
@@ -1760,6 +2085,10 @@ fn truncate(value: &str, max: usize) -> String {
 mod tests {
     use super::*;
     use mk3_audio::SystemSnapshot;
+
+    fn idle_keyboard() -> KeyboardController {
+        KeyboardController::new(None, crate::config::KeyboardConfig::default(), None)
+    }
 
     fn test_audio() -> AudioState {
         let mut tap = mk3_audio::AudioSnapshot::listening(57130);
@@ -2185,8 +2514,17 @@ mod tests {
             ..AbletonState::default()
         };
 
-        let buttons =
-            build_button_leds(&config, &state, true, &view, &live, LedColors::default()).unwrap();
+        let buttons = build_button_leds(
+            &config,
+            &state,
+            true,
+            &view,
+            &live,
+            LedColors::default(),
+            &idle_keyboard(),
+            false,
+        )
+        .unwrap();
         assert_eq!(buttons[0], 63); // Channel page active
         assert_eq!(buttons[1], PAGE_LED_DIM); // Plugin available
         assert_eq!(buttons[3], PAGE_LED_DIM); // Mixer available
@@ -2239,8 +2577,17 @@ mod tests {
             ..AbletonState::default()
         };
 
-        let buttons =
-            build_button_leds(&config, &state, true, &view, &live, LedColors::default()).unwrap();
+        let buttons = build_button_leds(
+            &config,
+            &state,
+            true,
+            &view,
+            &live,
+            LedColors::default(),
+            &idle_keyboard(),
+            false,
+        )
+        .unwrap();
         assert_eq!(
             led_value(&buttons, &config, "g1"),
             config.nearest_palette_index(ColorRgb::new(0, 255, 0))
@@ -2273,7 +2620,17 @@ mod tests {
             ..LedColors::default()
         };
 
-        let buttons = build_button_leds(&config, &state, true, &view, &live, colors).unwrap();
+        let buttons = build_button_leds(
+            &config,
+            &state,
+            true,
+            &view,
+            &live,
+            colors,
+            &idle_keyboard(),
+            false,
+        )
+        .unwrap();
         assert_eq!(
             led_value(&buttons, &config, "g1"),
             config.nearest_palette_index(ColorRgb::new(255, 0, 0))
@@ -2296,9 +2653,21 @@ mod tests {
             &view,
             &live,
             LedColors::default(),
+            &idle_keyboard(),
+            false,
         )
         .unwrap();
-        assert!(buttons.iter().all(|value| *value == 0));
+        for slot in config.button_led_slots() {
+            if slot.name == "keyboard" || slot.name == "padMode" {
+                continue;
+            }
+            assert_eq!(
+                buttons[slot.addr - 1],
+                0,
+                "{} lit without Ableton state",
+                slot.name
+            );
+        }
     }
 
     fn led_value(
@@ -2333,5 +2702,67 @@ mod tests {
         let mut canvas = Canvas::mk3();
         draw_spectrum_screen(&mut canvas, Some(&audio), Some(false));
         assert!(canvas.pixels().iter().any(|pixel| *pixel != BG));
+    }
+}
+
+#[cfg(test)]
+mod scene_test {
+    use super::*;
+    use std::sync::Mutex;
+
+    struct SceneBridge {
+        commands: Mutex<Vec<AbletonCommand>>,
+    }
+
+    impl AbletonBridge for SceneBridge {
+        fn send(&self, command: AbletonCommand) -> Result<()> {
+            self.commands.lock().unwrap().push(command);
+            Ok(())
+        }
+
+        fn take_state(&self) -> Option<AbletonState> {
+            None
+        }
+    }
+
+    #[test]
+    fn scene_button_launches_the_selected_scene() {
+        let bridge = SceneBridge {
+            commands: Mutex::new(Vec::new()),
+        };
+        let live = LiveConfig::default();
+        let mut state = AbletonState {
+            selected_scene: 3,
+            ..AbletonState::default()
+        };
+        let mut pending = PendingMixer::default();
+        let mut view = ViewState::new(&live);
+        handle_input(
+            &bridge,
+            &live,
+            &mut state,
+            &mut pending,
+            &mut view,
+            InputEvent::Button {
+                name: "scene".to_string(),
+                pressed: true,
+            },
+        )
+        .unwrap();
+        assert!(matches!(
+            bridge.commands.lock().unwrap().first(),
+            Some(AbletonCommand::LaunchScene { scene: 3 })
+        ));
+    }
+}
+
+#[cfg(test)]
+mod volume_table_test {
+    use super::fader_steps;
+
+    #[test]
+    fn fader_table_is_loaded_from_the_shared_source() {
+        assert_eq!(fader_steps().len(), 77);
+        assert!((fader_steps()[76] - 1.0).abs() < f32::EPSILON);
     }
 }
