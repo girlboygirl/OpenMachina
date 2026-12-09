@@ -6,7 +6,7 @@
 //! independent of clip-slot numbering, which still starts at the top-left.
 //!
 //! Pressure processing includes the following stages:
-//! 
+//!
 //! - note-on velocity is captured over a short window and latched, instead of
 //!   using the first sample above the press threshold;
 //! - onset and release use separate thresholds (hysteresis);
@@ -16,7 +16,7 @@
 //! - expression is smoothed with a time constant and a small dead zone;
 //! - note-off velocity can be fixed, copied from note-on, or measured from the
 //!   pressure drop.
-//! 
+//!
 //! Channel pressure is sent as zero immediately before note-on and note-off,
 //! as required by the MPE specification.
 

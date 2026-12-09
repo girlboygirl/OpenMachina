@@ -82,7 +82,9 @@ const check = process.argv.includes("--check");
 let stale = false;
 
 for (const output of outputs) {
-  const existing = existsSync(output.path) ? readFileSync(output.path, "utf8") : null;
+  const existing = existsSync(output.path)
+    ? readFileSync(output.path, "utf8").replace(/\r\n/g, "\n")
+    : null;
   if (check) {
     if (existing !== output.content) {
       console.error(`stale: ${relative(root, output.path)}`);
