@@ -136,6 +136,11 @@ The shell exposes all values under **Live Pages → Keyboard → Pressure
 response**, with a **Reset to default** action for this profile. They are stored
 in `live.json` under `keyboard.pressure`.
 
+The same card shows a live response diagram: the configured curve, the current
+raw pad pressure, the resulting MPE value and a smoothed ghost trail. A compact
+version appears on the Dashboard. The diagram redraws at 30 fps while a pad is
+moving and keeps animating for two seconds after the last movement.
+
 ## Edge cases
 
 - **Fast tap.** If the pad drops below the release threshold before the velocity

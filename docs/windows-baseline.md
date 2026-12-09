@@ -1,6 +1,6 @@
 # Windows baseline — Maschine MK3
 
-Captured before any driver changes.
+Historical baseline captured before the MI_05 WinUSB change.
 
 ## Machine
 

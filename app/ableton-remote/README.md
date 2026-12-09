@@ -42,11 +42,17 @@ cargo run -p mk3-lab -- ableton --stop
 /live/tempo <bpm>
 /live/track/select <index>
 /live/track/volume <0..1>
+/live/track/volume/relative <delta>
+/live/track/volume/relative_at <track> <delta>
 /live/track/pan <-1..1>
+/live/track/pan/relative <delta>
 /live/track/mute <0|1>
 /live/track/solo <0|1>
 /live/track/send <index> <0..1>
+/live/track/send/relative <index> <delta>
 /live/device/param <device> <parameter> <0..1>
+/live/device/param/relative <device> <parameter> <delta>
+/live/device/on <device> <0|1>
 /live/clip/launch <track> <slot>
 /live/scene/launch <scene>
 /live/refresh
@@ -54,17 +60,20 @@ cargo run -p mk3-lab -- ableton --stop
 
 ## Feedback
 
-The script sends `/live/state` with one JSON string argument at roughly 4 Hz.
-The JSON includes tempo, transport flags, selected track index, track names,
-volume/pan/mute/solo/sends, clip-slot state and the selected track's device
-parameters.
+The script sends `/live/state` with one JSON string argument at about 10 Hz.
+The JSON includes tempo, transport flags, current time, metronome, selected
+track/scene, scale root/name/intervals, track names, volume/pan/mute/solo/sends,
+clip-slot state, output meters and the selected track's device parameters.
+
+A separate `/live/meters` stream runs at about 60 Hz while the mixer metering
+screens are open. It carries interleaved left/right track meter values.
 
 ## Notes
 
 - The script uses only the Python standard library and Live's `_Framework`.
 - All sockets are loopback-only.
 - The script does not use MIDI ports; it is independent of the MIDI mapping
-  engine.
-- The initial implementation polls every scheduled tick (about 1/16 note).
-  Commands sent while Live is under heavy load are queued and processed on the
-  main thread.
+  engine and the Windows MIDI Services keyboard loopback.
+- Commands sent while Live is under heavy load are queued and processed on the
+  main thread. The current state/command limits are documented as debt in
+  `ISSUES.md` (ISS-13).

@@ -1,6 +1,7 @@
 # Decision 0002 — Audio capture path
 
-Status: investigation, 2026-12-06.
+Status: accepted. Master tap is the primary path; FlexASIO remains an optional
+fallback. Updated 2026-12-09.
 
 ## What Live is using
 
@@ -133,14 +134,14 @@ Validation:
 - Live remained on the MK3 ASIO driver at 96 kHz / 384 samples; no FlexASIO
   switch is required.
 
-The monitor now uses `mk3-display` dirty-rectangle tracking. The current
-dashboard sends about 3.6 bulk transfers per display frame at 10 fps instead of
-a full frame per screen. The next optimization is a spectrum feed.
+The monitor uses `mk3-display` dirty-rectangle tracking. The current dashboard
+sends about 3.6 bulk transfers per display frame at 10 fps instead of a full
+frame per screen.
 
 This makes the master tap the primary audio path. FlexASIO remains an optional
 software-only fallback for users who do not want a device on the Live master.
 
-## System endpoint peak metering ? 2026-12-07
+## System endpoint peak metering — 2026-12-07
 
 A new path was verified while Live continued to use native MK3 ASIO:
 
@@ -159,7 +160,7 @@ native ASIO and the master tap. It does not provide samples, so true RMS, LUFS,
 spectra and per-application metering remain a stretch goal requiring a deeper
 capture path.
 
-## EBU R128 loudness feed ? 2026-12-07
+## EBU R128 loudness feed — 2026-12-07
 
 The master tap was extended with Max's built-in `loudness~ 2 @interval 33`:
 

@@ -112,10 +112,14 @@ command cadence and avoids queued absolute values.
 
 The live sensitivity is `0.001` per raw count for volume/sends and `0.002` for
 pan and device parameters. These are constants in
-`tools/mk3-lab/src/live.rs` and can be tuned.
+`crates/mk3-live/src/engine.rs` and can be tuned.
 
 A single +0.05 relative volume step reached Ableton in about 140 ms. The
 coalesced encoder path was verified on hardware and passed testing.
+
+In keyboard mode the same surface owns the pads and touch strip. Keyboard notes
+go to the Windows MIDI Services loopback, not through the Remote Script. The
+Remote Script continues to supply Live scale, track, device and clip state.
 
 ## Verification
 
@@ -129,9 +133,14 @@ The full page/control acceptance test passed on hardware with a populated set
 - Pad clip launching and clip-state pad colours.
 - IBM Plex Mono display labels without problematic overlap.
 
-## Not yet implemented
+## Configuration
 
-- Mapping profiles for the live control surface (the mapping is currently
-  code-defined)
-- Configurable fonts and page layouts in the desktop shell
-- Context-sensitive parameter pages beyond the current device page
+Live pages, names, encoder slots, skipped device parameters, mixer navigation
+and keyboard pressure settings are stored in `live.json` and edited from the
+shell's **Live Pages** page. Page selection stays independent of track focus.
+
+## Remaining work
+
+- Context-sensitive automatic page switching beyond the current Device page.
+- Explicit truncation/error reporting for Remote Script state and commands
+  (tracked as ISS-13 in [`ISSUES.md`](../ISSUES.md)).
