@@ -25,8 +25,8 @@ formatting, Clippy, workspace tests, the desktop build and Python tests.
   standalone MIDI bridge. Settings, profiles and the live layout persist under
   `%APPDATA%\OpenMachina`.
 - Audio comes from a Max for Live master tap: peak/RMS, EBU R128 loudness,
-  sample/true peak and twelve-band stereo spectrum. Windows endpoint peak
-  metering provides a system-audio reference while ASIO is active.
+  sample/true peak and an even-band (12 to 256) stereo spectrum. Windows endpoint
+  peak metering provides a system-audio reference while ASIO is active.
 - See [`ISSUES.md`](ISSUES.md) for remaining debt and accepted limitations.
 
 ## Quick start
@@ -111,16 +111,20 @@ feedback and page mappings.
 
 ## Audio tap
 
-The master tap is a Max for Live device:
+The master tap is a Max for Live device with a `poly~` voice patch:
 
 ```powershell
-Copy-Item 'tools\m4l-tap\OpenMachina Tap.amxd' `
-  "$env:USERPROFILE\Documents\Ableton\User Library\Presets\Audio Effects\OpenMachina Tap.amxd" -Force
+$dest = "$env:USERPROFILE\Documents\Ableton\User Library\Presets\Audio Effects"
+$maxLibrary = "$env:USERPROFILE\Documents\Max 9\Library"
+New-Item -ItemType Directory -Force $maxLibrary | Out-Null
+Copy-Item 'tools\m4l-tap\OpenMachina Tap.amxd' $dest -Force
+Copy-Item 'tools\m4l-tap\OpenMachinaTapVoice.maxpat' $maxLibrary -Force
 ```
 
 Drag **OpenMachina Tap** onto Live's Master track. It passes audio through
 unchanged and sends peak, RMS, EBU R128 loudness, true peak and spectrum bands
-over OSC. See [`tools/m4l-tap/README.md`](tools/m4l-tap/README.md) and
+over OSC. The app can change the spectrum band count live over UDP 57133. See
+[`tools/m4l-tap/README.md`](tools/m4l-tap/README.md) and
 [`docs/decisions/0002-audio-capture.md`](docs/decisions/0002-audio-capture.md).
 
 Direct WASAPI capture of Live's MK3 ASIO output is not available. FlexASIO is

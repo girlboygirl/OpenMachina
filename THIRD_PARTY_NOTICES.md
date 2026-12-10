@@ -120,6 +120,17 @@ corresponding implementation or design note is removed later.
 - Licence: SIL Open Font License 1.1 (`crates/mk3-display/assets/OFL.txt`)
 - Used for: the default display typeface on the MK3 dashboard.
 
+## Lucide icons
+
+- Source: https://lucide.dev
+- Licence: ISC
+- Used for: the shell status and transport SVG paths (link, unlink,
+  triangle-alert, minus, play, record) in `app/desktop/src/components.tsx` and
+  the page-order arrows in `app/desktop/src/pages/LivePages.tsx`.
+
+New icons are copied from https://icon-sets.iconify.design/ after checking the
+licence of the set they come from. Add that set to this file when one is used.
+
 ## ab_glyph
 
 - Source: https://github.com/alexheretic/ab-glyph

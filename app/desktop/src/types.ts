@@ -21,6 +21,7 @@ export interface Profile {
 
 export interface AppSettings {
   audio_tap_port: number;
+  spectrum_bands: number;
   ableton_control_port: number;
   ableton_feedback_port: number;
   display_fps: number;
@@ -191,6 +192,7 @@ export interface AbletonSnapshot {
   error: string | null;
   state: AbletonState | null;
   state_seq: number;
+  last_state_ms: number | null;
 }
 
 export interface AudioSnapshot {
@@ -210,6 +212,9 @@ export interface AudioSnapshot {
   true_peak_dbtp: number;
   spectrum_l: number[];
   spectrum_r: number[];
+  spectrum_bands: number;
+  messages_per_second: number;
+  poll_micros: number;
   error: string | null;
 }
 

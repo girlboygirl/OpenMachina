@@ -1,259 +1,395 @@
+import { useEffect, useState } from "react";
 import type {
-  AbletonCommand,
   AbletonSnapshot,
+  AudioState,
   Bootstrap,
   LiveSnapshot,
   MidiStatus,
   PageId,
   SurfaceMode,
 } from "../types";
-import { BipolarMeter, Button, Meter, PressureDiagram } from "../components";
-import { volumeLabel } from "../volume";
+import { Button, PressureDiagram, StatusItem, StatusMark } from "../components";
 
-const WORKSPACE_LINKS: Array<{
-  page: PageId;
-  label: string;
-  detail: string;
-}> = [
-  { page: "ableton", label: "Ableton", detail: "Tracks, transport and devices" },
-  { page: "live", label: "Live Pages", detail: "Page order and encoders" },
-  { page: "midi", label: "MIDI Profiles", detail: "Standalone mapping" },
-  { page: "display", label: "Display", detail: "Screens, refresh and LEDs" },
-  { page: "audio", label: "Audio", detail: "Tap, loudness and spectrum" },
-  { page: "status", label: "Status", detail: "Connections and tests" },
-];
+// shortcut: stop reasons are prose, not a flag; add a stopped_reason field if more appear.
+const STOP_REASONS = new Set([
+  "Live surface stopped",
+  "Live surface inactive",
+  "MIDI bridge stopped",
+  "MIDI bridge inactive",
+]);
+
+function ageLabel(ms: number) {
+  if (ms < 1000) return "just now";
+  if (ms < 10_000) return `${(ms / 1000).toFixed(1)} s ago`;
+  if (ms < 60_000) return `${Math.round(ms / 1000)} s ago`;
+  return `${Math.round(ms / 60_000)} min ago`;
+}
+
+function plural(count: number, one: string, many = `${one}s`) {
+  return `${count} ${count === 1 ? one : many}`;
+}
 
 export function Dashboard({
   bootstrap,
   ableton,
   liveStatus,
   midiStatus,
+  audioStatus,
   surfaceMode,
+  surfaceBusy,
   onNavigate,
-  onCommand,
-  onSetSurfaceMode,
-  onStartLive,
-  onStartMidi,
-  onStopLive,
-  onStopMidi,
+  onSelectSurfaceMode,
+  onStartSurface,
+  onStopSurface,
+  onRefresh,
+  onReconnectHardware,
 }: {
   bootstrap: Bootstrap;
   ableton: AbletonSnapshot | null;
   liveStatus: LiveSnapshot;
   midiStatus: MidiStatus;
+  audioStatus: AudioState;
   surfaceMode: SurfaceMode;
+  surfaceBusy: boolean;
   onNavigate: (page: PageId) => void;
-  onCommand: (command: AbletonCommand) => void;
-  onSetSurfaceMode: (mode: SurfaceMode) => void;
-  onStartLive: () => void;
-  onStartMidi: () => void;
-  onStopLive: () => void;
-  onStopMidi: () => void;
+  onSelectSurfaceMode: (mode: SurfaceMode) => void;
+  onStartSurface: () => void;
+  onStopSurface: () => void;
+  onRefresh: () => void;
+  onReconnectHardware: () => void;
 }) {
-  const state = ableton?.state ?? null;
-  const selected = state?.tracks[state.selected_track] ?? null;
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
   const live = surfaceMode === "live";
-  const surfaceRunning = live ? liveStatus.running : midiStatus.running;
-  const surfaceError = live ? liveStatus.error : midiStatus.error;
+  const hardware = bootstrap.hardware;
+  const tap = audioStatus.tap;
+  const keyboard = liveStatus.keyboard;
+  const running = live ? liveStatus.running : midiStatus.running;
+  const hardwareConnected = live
+    ? liveStatus.hardware_connected
+    : midiStatus.hardware_connected;
+  const mk3 = hardware.hid.length > 0;
+  const mk3Ready = running ? hardwareConnected : mk3;
   const enabledPages = bootstrap.live.pages.filter((page) => page.enabled).length;
+
+  const surfaceError = (live ? liveStatus.error : midiStatus.error) ?? null;
+  const shownError =
+    surfaceError && !STOP_REASONS.has(surfaceError) ? surfaceError : null;
+
+  const feedbackAge =
+    ableton?.last_state_ms != null
+      ? Math.max(0, now - ableton.last_state_ms)
+      : null;
+  const feedbackFresh =
+    ableton?.state != null && feedbackAge != null && feedbackAge < 2000;
+
+  const surfaceDetail = live
+    ? running
+      ? `${liveStatus.page_name} ${liveStatus.page_position}/${liveStatus.page_count} · ${
+          liveStatus.track_name ?? "no track"
+        } · bank ${liveStatus.bank_start + 1}`
+      : `${enabledPages} live ${enabledPages === 1 ? "page" : "pages"} configured`
+    : running
+      ? `${midiStatus.profile || "MIDI profile"} · ${midiStatus.output_port ?? "no output"}`
+      : "Standalone control mappings for the MK3";
+
+  function switchMode(mode: SurfaceMode) {
+    if (mode === surfaceMode) return;
+    if (
+      running &&
+      !window.confirm(
+        `Switch to ${mode === "live" ? "the Live surface" : "the MIDI bridge"} and stop the ${
+          live ? "live surface" : "MIDI bridge"
+        }?`,
+      )
+    ) {
+      return;
+    }
+    onSelectSurfaceMode(mode);
+  }
 
   return (
     <div className="page-grid dashboard">
-      <div className="dashboard-grid">
-        <section className="panel-block session-panel">
-          <div className="block-head">
-            <div>
-              <span className="eyebrow">Session</span>
-              <h2 className="session-title">
-                {selected?.name ?? (state ? "No track selected" : "Ableton offline")}
-              </h2>
-            </div>
-            {state && (
-              <div className="session-meta">
-                <span className={state.playing ? "state-good" : "state-muted"}>
-                  {state.playing ? "Playing" : "Stopped"}
-                </span>
-                {state.recording && <span className="state-bad">Recording</span>}
-                <span className="mono">{state.tempo.toFixed(1)} BPM</span>
-              </div>
-            )}
+      <section className="panel-block signal-chain">
+        <div className="block-head">
+          <div>
+            <h2>Signal chain</h2>
           </div>
+          <div className="hstack">
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={surfaceBusy}
+              onClick={onReconnectHardware}
+            >
+              Reconnect hardware
+            </Button>
+            <Button size="sm" variant="ghost" onClick={onRefresh}>
+              Refresh
+            </Button>
+          </div>
+        </div>
+        <div className="readiness-grid">
+          <StatusItem
+            label="Maschine MK3"
+            value={mk3Ready ? "Connected" : running ? "Lost" : "Not found"}
+            tone={mk3Ready ? "good" : "bad"}
+            detail={
+              mk3Ready
+                ? plural(hardware.hid.length, "HID collection")
+                : (hardware.error ??
+                  (running
+                    ? "Surface is running without the MK3"
+                    : "Check USB and the HID driver"))
+            }
+          />
+          <StatusItem
+            label="Displays"
+            value={hardware.display_present ? "Ready" : "Unavailable"}
+            tone={hardware.display_present ? "good" : "warn"}
+            detail={
+              hardware.display_present
+                ? "Interface 5 on WinUSB"
+                : "Bind interface 5 to WinUSB"
+            }
+          />
+          <StatusItem
+            label="Ableton control"
+            value={ableton?.connected ? "Ready" : "Offline"}
+            tone={ableton?.connected ? "good" : "bad"}
+            detail={
+              ableton?.error ??
+              `OSC out ${
+                ableton?.control_port ?? bootstrap.settings.ableton_control_port
+              }`
+            }
+          />
+          <StatusItem
+            label="Live feedback"
+            value={
+              feedbackFresh
+                ? "Receiving"
+                : ableton?.state
+                  ? "Stale"
+                  : ableton?.connected
+                    ? "Waiting"
+                    : "Offline"
+            }
+            tone={
+              feedbackFresh
+                ? "good"
+                : ableton?.connected
+                  ? "warn"
+                  : "bad"
+            }
+            detail={
+              feedbackFresh && feedbackAge != null
+                ? `Updated ${ageLabel(feedbackAge)}`
+                : ableton?.state && feedbackAge != null
+                  ? `Last update ${ageLabel(feedbackAge)}`
+                  : ableton?.connected
+                    ? "Add OpenMachina as a Control Surface in Live"
+                    : (ableton?.error ??
+                      `OSC feedback ${
+                        ableton?.feedback_port ??
+                        bootstrap.settings.ableton_feedback_port
+                      }`)
+            }
+          />
+          <StatusItem
+            label="Audio tap"
+            value={
+              !tap.listening ? "Offline" : tap.stale ? "Waiting" : "Receiving"
+            }
+            tone={!tap.listening ? "bad" : tap.stale ? "warn" : "good"}
+            detail={tap.error ?? `UDP ${tap.port} · ${plural(tap.packets, "packet")}`}
+          />
+          <StatusItem
+            label="Surface"
+            value={running ? `${live ? "Live" : "MIDI"} running` : "Stopped"}
+            tone={running ? (shownError ? "warn" : "good") : "neutral"}
+            detail={
+              live
+                ? running
+                  ? `${liveStatus.page_name} · ${liveStatus.track_name ?? "no track"}`
+                  : `${plural(enabledPages, "live page")} configured`
+                : running
+                  ? `${midiStatus.profile || "MIDI profile"} · ${
+                      midiStatus.output_port ?? "no output"
+                    }`
+                  : "Standalone mappings"
+            }
+          />
+        </div>
+      </section>
 
-          {state ? (
-            <>
-              <div className="session-meters">
-                <Meter
-                  label="Volume"
-                  value={selected?.volume ?? 0}
-                  valueLabel={volumeLabel(selected?.volume ?? 0)}
-                  tone="good"
-                />
-                <BipolarMeter label="Pan" value={selected?.pan ?? 0} />
-              </div>
-              <div className="clip-grid" aria-label="Selected track clip slots">
-                {(selected?.clips ?? []).slice(0, 16).map((clip, index) => (
-                  <div
-                    key={index}
-                    className={`clip ${clip.has_clip ? "has" : ""} ${
-                      clip.is_playing ? "playing" : ""
-                    } ${clip.is_recording ? "recording" : ""}`}
-                    title={`Slot ${index + 1}`}
-                  />
-                ))}
-              </div>
-              <div className="transport-row">
-                <Button
-                  variant="primary"
-                  size="sm"
-                  onClick={() => onCommand({ type: "play" })}
-                  disabled={state.playing}
-                >
-                  Play
-                </Button>
-                <Button
-                  size="sm"
-                  onClick={() => onCommand({ type: "stop" })}
-                  disabled={!state.playing}
-                >
-                  Stop
-                </Button>
-                <Button
-                  size="sm"
-                  variant={state.recording ? "danger" : "secondary"}
-                  onClick={() =>
-                    onCommand({ type: "record", enabled: !state.recording })
-                  }
-                >
-                  {state.recording ? "Stop recording" : "Record"}
-                </Button>
-              </div>
-            </>
-          ) : (
-            <div className="inline-alert">
-              <span>The Ableton bridge is not connected.</span>
-              <button type="button" onClick={() => onNavigate("status")}>
-                Open Status
-              </button>
-            </div>
-          )}
-        </section>
-
+      <div className="dashboard-grid">
         <section className="panel-block surface-panel">
           <div className="block-head">
             <div>
-              <span className="eyebrow">Surface</span>
               <h2>{live ? "Live surface" : "MIDI bridge"}</h2>
             </div>
           </div>
 
-          <div className="segmented" aria-label="Surface mode">
+          <div className="segmented" role="group" aria-label="Surface mode">
             <button
               type="button"
               className={live ? "active" : ""}
-              onClick={() => onSetSurfaceMode("live")}
+              aria-pressed={live}
+              disabled={surfaceBusy}
+              onClick={() => switchMode("live")}
             >
               Live
             </button>
             <button
               type="button"
               className={!live ? "active" : ""}
-              onClick={() => onSetSurfaceMode("midi")}
+              aria-pressed={!live}
+              disabled={surfaceBusy}
+              onClick={() => switchMode("midi")}
             >
               MIDI
             </button>
           </div>
 
           <div className="surface-line">
-            <span
-              className={`status-dot ${surfaceRunning ? "status-good" : surfaceError ? "status-bad" : "status-warn"}`}
-              aria-hidden="true"
+            <StatusMark
+              tone={running ? (shownError ? "warn" : "good") : "neutral"}
             />
-            <span>{surfaceRunning ? "Running" : "Stopped"}</span>
-            {!surfaceRunning && surfaceError && (
-              <span className="surface-error">{surfaceError}</span>
-            )}
+            <span>
+              {running ? (shownError ? "Running with errors" : "Running") : "Stopped"}
+            </span>
           </div>
+          {shownError && (
+            <p className={`surface-error ${running ? "state-warn" : ""}`}>
+              {shownError}
+            </p>
+          )}
 
-          <p className="surface-detail">
-            {live
-              ? liveStatus.running
-                ? `${liveStatus.page_name} ${liveStatus.page_position}/${liveStatus.page_count} · ${
-                    liveStatus.track_name ?? "no track"
-                  } · bank ${liveStatus.bank_start + 1}${
-                    liveStatus.keyboard?.active
-                      ? ` · ${liveStatus.keyboard.root} ${liveStatus.keyboard.layout}${
-                          liveStatus.keyboard.mpe ? " MPE" : ""
-                        }`
-                      : ""
-                  }`
-                : `${enabledPages} live pages configured`
-              : midiStatus.running
-                ? `${midiStatus.profile || "MIDI profile"} · ${
-                    midiStatus.output_port ?? "no output"
-                  } · ${midiStatus.messages} messages`
-                : "Standalone control mappings for the MK3"}
-          </p>
-
-          <PressureDiagram
-            compact
-            pressure={liveStatus.keyboard?.pressure_settings ?? bootstrap.live.keyboard.pressure}
-            probe={liveStatus.keyboard?.pressure ?? null}
-          />
+          <p className="surface-detail">{surfaceDetail}</p>
 
           <div className="hstack">
             <Button
               size="sm"
-              variant={surfaceRunning ? "danger" : "primary"}
-              onClick={
-                live
-                  ? surfaceRunning
-                    ? onStopLive
-                    : onStartLive
-                  : surfaceRunning
-                    ? onStopMidi
-                    : onStartMidi
-              }
+              variant={running ? "secondary" : "primary"}
+              disabled={surfaceBusy}
+              onClick={running ? onStopSurface : onStartSurface}
             >
-              {surfaceRunning ? "Stop surface" : "Start surface"}
+              {surfaceBusy
+                ? running
+                  ? "Stopping…"
+                  : "Starting…"
+                : running
+                  ? "Stop surface"
+                  : "Start surface"}
             </Button>
             <Button
               size="sm"
               variant="ghost"
               onClick={() => onNavigate(live ? "live" : "midi")}
             >
-              Configure
-            </Button>
-            <Button size="sm" variant="ghost" onClick={() => onNavigate("display")}>
-              Display
+              {live ? "Open Live Pages" : "Open MIDI Profiles"}
             </Button>
           </div>
         </section>
+
+        <section className="panel-block input-panel">
+          <div className="block-head">
+            <div>
+              <h2>{live ? "Pad keyboard" : "Pad mapping"}</h2>
+            </div>
+          </div>
+
+          {live ? (
+            <>
+              <div className="surface-line">
+                <StatusMark tone={keyboard?.active ? "good" : "neutral"} />
+                <span>
+                  {keyboard?.active
+                    ? `${keyboard.root} · ${keyboard.layout}`
+                    : "Clip mode"}
+                </span>
+                {keyboard?.active && (
+                  <span className="mono">
+                    {keyboard.mpe ? "MPE" : "Channel"} ·{" "}
+                    {plural(keyboard.voices, "voice")}
+                  </span>
+                )}
+              </div>
+              {keyboard?.error && (
+                <p className="surface-error state-warn">{keyboard.error}</p>
+              )}
+              <p className="surface-detail">
+                {keyboard?.active
+                  ? `${keyboard.scale ?? "Chromatic"} · octave ${keyboard.octave} · ${
+                      keyboard.output_port ?? "no MIDI output"
+                    }`
+                  : "Pads launch clips and scenes. Press the keyboard button on the MK3 to play notes."}
+              </p>
+              <PressureDiagram
+                compact
+                pressure={keyboard?.pressure_settings ?? bootstrap.live.keyboard.pressure}
+                probe={keyboard?.pressure ?? null}
+              />
+              <p className="field-hint">
+                RAW is the pad sensor, OUT is the shaped value. Curve and smoothing
+                live in{" "}
+                <button
+                  type="button"
+                  className="link-inline"
+                  onClick={() => onNavigate("live")}
+                >
+                  Live Pages
+                </button>
+                .
+              </p>
+            </>
+          ) : (
+            <>
+              <div className="surface-line">
+                <StatusMark
+                  tone={
+                    midiStatus.running && midiStatus.hardware_connected
+                      ? "good"
+                      : "neutral"
+                  }
+                />
+                <span>
+                  {!midiStatus.running
+                    ? "Bridge stopped"
+                    : midiStatus.scale_active
+                      ? `${midiStatus.scale_label ?? "Scale"} pads`
+                      : midiStatus.keyboard_mode
+                        ? "Keyboard"
+                        : "Pads follow profile"}
+                </span>
+              </div>
+              <p className="surface-detail">
+                {midiStatus.running
+                  ? `${midiStatus.profile || "MIDI profile"} · ${
+                      midiStatus.output_port ?? "no MIDI output"
+                    } · ${
+                      midiStatus.messages === 0
+                        ? "no messages yet"
+                        : `${midiStatus.messages} messages sent`
+                    }`
+                  : "Standalone control mappings for the MK3."}
+              </p>
+              {midiStatus.running && midiStatus.scale_reason && (
+                <p className="field-hint">{midiStatus.scale_reason}</p>
+              )}
+            </>
+          )}
+        </section>
       </div>
 
-      <section className="panel-block workspace-panel">
-        <div className="block-head">
-          <div>
-            <span className="eyebrow">Workspace</span>
-            <h2>Jump to</h2>
-          </div>
-        </div>
-        <div className="workspace-grid">
-          {WORKSPACE_LINKS.map((link) => (
-            <button
-              type="button"
-              className="workspace-link"
-              key={link.page}
-              onClick={() => onNavigate(link.page)}
-            >
-              <span>{link.label}</span>
-              <small>{link.detail}</small>
-            </button>
-          ))}
-        </div>
-      </section>
-
       <p className="page-note">
-        Connection details, USB interfaces and hardware tests are on{" "}
+        USB details, driver interfaces and hardware tests are on{" "}
         <button type="button" onClick={() => onNavigate("status")}>
           Status
         </button>

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { AppSettings, Bootstrap } from "../types";
-import { Button, Card, Field, Toggle } from "../components";
+import { Button, Card, Field, StateText, Toggle } from "../components";
 
 export function Settings({
   bootstrap,
@@ -29,7 +29,7 @@ export function Settings({
         subtitle="Startup, display and standalone MIDI"
         actions={
           <>
-            {dirty && <span className="unsaved">Unsaved changes</span>}
+            {dirty && <StateText tone="warn">Unsaved changes</StateText>}
             <Button
               variant="primary"
               disabled={!dirty}
@@ -107,7 +107,7 @@ export function Settings({
             midi loopback create --root-name "OpenMachina Keyboard"
             --unique-identifier OpenMachinaKeyboard --save-to-config
           </code>
-          Enable <strong>Track</strong> and <strong>MPE</strong> on
+          Enable <strong>Track</strong> and <strong>MPE</strong> on{" "}
           <code>OpenMachina Keyboard (B)</code> in Live's MIDI preferences.
           Restart the shell so the new port appears here.
         </div>

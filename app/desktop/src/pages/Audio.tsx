@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { AppSettings, AudioState } from "../types";
-import { Button, Card, Field, Meter, SectionTitle } from "../components";
+import { Button, Card, Field, Meter, SectionTitle, StateText } from "../components";
 
 const db = (value: number) => (value <= 1.0e-6 ? -120 : 20 * Math.log10(value));
 const dbLabel = (value: number) => `${db(value).toFixed(1)} dBFS`;
@@ -8,6 +8,7 @@ const lufsLabel = (value: number, active: boolean) => (active ? `${value.toFixed
 const luLabel = (value: number, active: boolean) => (active ? `${value.toFixed(1)} LU` : "-");
 const dbfsLabel = (value: number, active: boolean) => (active ? `${value.toFixed(1)} dBFS` : "-");
 const dbtpLabel = (value: number, active: boolean) => (active ? `${value.toFixed(1)} dBTP` : "-");
+const bandOptions = Array.from({ length: 123 }, (_, index) => 12 + index * 2);
 
 export function Audio({
   settings,
@@ -52,8 +53,8 @@ export function Audio({
           subtitle="Peak and RMS from the Max for Live master device"
           actions={
             <>
-              <span className={`state-${tapTone}`}>{tapLabel}</span>
-              {dirty && <span className="unsaved">Unsaved changes</span>}
+              <StateText tone={tapTone}>{tapLabel}</StateText>
+              {dirty && <StateText tone="warn">Unsaved changes</StateText>}
               <Button
                 variant="primary"
                 disabled={!dirty}
@@ -82,6 +83,25 @@ export function Audio({
                   setDirty(true);
                 }}
               />
+            </Field>
+
+            <Field
+              label="Spectrum bands"
+              hint="Even counts from 12 to 256. Saving applies it to the listener and sends it to the tap over OSC; no device reload needed."
+            >
+              <select
+                value={draft.spectrum_bands}
+                onChange={(event) => {
+                  setDraft({ ...draft, spectrum_bands: Number(event.target.value) });
+                  setDirty(true);
+                }}
+              >
+                {bandOptions.map((bands) => (
+                  <option key={bands} value={bands}>
+                    {bands} bands
+                  </option>
+                ))}
+              </select>
             </Field>
 
             {tap.error ? (
@@ -115,13 +135,13 @@ export function Audio({
                 label="L"
                 value={tapLevels.rms_l}
                 valueLabel={dbLabel(tapLevels.rms_l)}
-                tone="good"
+                tone="accent"
               />
               <Meter
                 label="R"
                 value={tapLevels.rms_r}
                 valueLabel={dbLabel(tapLevels.rms_r)}
-                tone="good"
+                tone="accent"
               />
             </div>
 
@@ -141,12 +161,18 @@ export function Audio({
               <dd className="mono">{dbtpLabel(tap.true_peak_dbtp, tapActive)}</dd>
             </dl>
 
-            <SectionTitle title="Spectrum" detail="12 bands / 60 Hz-10 kHz" />
+            <SectionTitle
+              title="Spectrum"
+              detail={`${tapActive ? tap.spectrum_l.length : draft.spectrum_bands} bands / 60 Hz-10 kHz`}
+            />
             <div className="spectrum-preview">
               {spectrumChannels.map(([label, bands]) => (
                 <div className="spectrum-row" key={label}>
                   <span className="list-sub">{label}</span>
-                  <div className="spectrum-bars">
+                  <div
+                    className="spectrum-bars"
+                    style={bands.length > 64 ? { gap: 0 } : undefined}
+                  >
                     {bands.map((value, index) => {
                       const level = Math.max(
                         2,
@@ -170,25 +196,27 @@ export function Audio({
                 </div>
               ))}
             </div>
+
+            <SectionTitle title="Tap load" detail="temporary band-count monitor" />
+            <dl className="kv">
+              <dt>Bands</dt>
+              <dd className="mono">{tap.spectrum_bands}</dd>
+              <dt>OSC messages / s</dt>
+              <dd className="mono">{tap.messages_per_second.toFixed(0)}</dd>
+              <dt>Listener poll time</dt>
+              <dd className="mono">{tap.poll_micros.toFixed(1)} µs</dd>
+            </dl>
+            <p className="field-hint">
+              App-side receive and publish cost only. The tap's own DSP cost shows in Live's CPU
+              meter.
+            </p>
           </div>
         </Card>
 
         <Card
           title="System audio (WDM)"
           subtitle="Windows endpoint peak while Live owns native ASIO"
-          actions={
-            <span
-              className={
-                systemTone === "good"
-                  ? "state-good"
-                  : systemTone === "bad"
-                    ? "state-bad"
-                    : "state-muted"
-              }
-            >
-              {systemLabel}
-            </span>
-          }
+          actions={<StateText tone={systemTone}>{systemLabel}</StateText>}
         >
           <div className="vstack">
             <div className="list-row">
@@ -196,9 +224,9 @@ export function Audio({
                 <span className="list-title">Render endpoint</span>
                 <span className="list-sub">{system.endpoint ?? "Windows default output"}</span>
               </div>
-              <span className={system.listening ? "state-good" : "state-bad"}>
+              <StateText tone={system.listening ? "good" : "bad"}>
                 {system.listening ? "Listening" : "Offline"}
-              </span>
+              </StateText>
             </div>
 
             {system.error ? (

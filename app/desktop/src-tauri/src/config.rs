@@ -43,6 +43,7 @@ pub enum SurfaceMode {
 #[serde(default)]
 pub struct AppSettings {
     pub audio_tap_port: u16,
+    pub spectrum_bands: usize,
     pub ableton_control_port: u16,
     pub ableton_feedback_port: u16,
     pub display_fps: u32,
@@ -70,6 +71,7 @@ impl Default for AppSettings {
     fn default() -> Self {
         Self {
             audio_tap_port: 57130,
+            spectrum_bands: 12,
             ableton_control_port: 57131,
             ableton_feedback_port: 57132,
             display_fps: 30,
@@ -164,7 +166,11 @@ pub fn normalize_led_colors(settings: &mut AppSettings) -> Result<bool> {
 
 pub fn load_settings(paths: &AppPaths) -> Result<AppSettings> {
     let mut settings = load_or_default(&paths.settings, AppSettings::default)?;
-    if normalize_led_colors(&mut settings)? {
+    let bands = mk3_audio::normalize_spectrum_bands(settings.spectrum_bands);
+    let bands_changed = bands != settings.spectrum_bands;
+    settings.spectrum_bands = bands;
+    let colors_changed = normalize_led_colors(&mut settings)?;
+    if colors_changed || bands_changed {
         save_json(&paths.settings, &settings)?;
     }
     Ok(settings)
@@ -220,6 +226,11 @@ mod tests {
     #[test]
     fn default_display_fps_is_thirty() {
         assert_eq!(AppSettings::default().display_fps, 30);
+    }
+
+    #[test]
+    fn default_spectrum_bands_is_twelve() {
+        assert_eq!(AppSettings::default().spectrum_bands, 12);
     }
 
     #[test]

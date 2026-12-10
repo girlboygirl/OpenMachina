@@ -10,8 +10,8 @@ use anyhow::{Context, Result, anyhow};
 use mk3_ableton::{AbletonCommand, AbletonState};
 use mk3_audio::AudioState;
 use mk3_live::{
-    AbletonBridge, KeyboardPrefsSink, LedColors, LiveConfig, LiveSnapshot, LiveStatusSink,
-    RunOptions,
+    AbletonBridge, DisplayFont, KeyboardPrefsSink, LedColors, LiveConfig, LiveSnapshot,
+    LiveStatusSink, RunOptions,
 };
 use tauri::{AppHandle, Emitter};
 
@@ -66,6 +66,7 @@ impl AbletonBridge for ServiceBridge {
 pub struct LiveService {
     stop: Arc<AtomicBool>,
     handle: Option<JoinHandle<()>>,
+    font: Option<Arc<DisplayFont>>,
 }
 
 pub struct LiveInputs {
@@ -80,6 +81,7 @@ impl LiveService {
         Self {
             stop: Arc::new(AtomicBool::new(true)),
             handle: None,
+            font: None,
         }
     }
 
@@ -117,9 +119,15 @@ impl LiveService {
                 let mut snapshot = LiveSnapshot::stopped();
                 snapshot.error = Some(format!("{error:#}"));
                 publish(&app, &status, snapshot);
-                return Self { stop, handle: None };
+                return Self {
+                    stop,
+                    handle: None,
+                    font: None,
+                };
             }
         };
+        let font = DisplayFont::new(font_bytes);
+        let thread_font = font.clone();
 
         let handle = thread::Builder::new()
             .name("openmachina-live".to_string())
@@ -151,7 +159,7 @@ impl LiveService {
                     let options = RunOptions {
                         fps,
                         no_display: false,
-                        font_bytes: font_bytes.clone(),
+                        font: Some(thread_font.clone()),
                         stop: thread_stop.clone(),
                         max_duration: None,
                         audio_state: Some(audio_status.clone()),
@@ -189,6 +197,13 @@ impl LiveService {
         Self {
             stop,
             handle: Some(handle),
+            font: Some(font),
+        }
+    }
+
+    pub fn set_font(&self, bytes: Option<Vec<u8>>) {
+        if let Some(font) = &self.font {
+            font.set(bytes);
         }
     }
 
@@ -213,7 +228,7 @@ pub fn publish(app: &AppHandle, status: &Arc<Mutex<LiveSnapshot>>, snapshot: Liv
     let _ = app.emit("live-state", &snapshot);
 }
 
-fn load_font(display_font: &str) -> Result<Option<Vec<u8>>> {
+pub fn load_font(display_font: &str) -> Result<Option<Vec<u8>>> {
     let value = display_font.trim();
     if value.is_empty() || value.eq_ignore_ascii_case("IBM Plex Mono (embedded)") {
         return Ok(None);

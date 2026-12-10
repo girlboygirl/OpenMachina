@@ -7,7 +7,7 @@ import type {
   LiveConfig,
   LivePageKind,
 } from "../types";
-import { Button, Card, Empty, Field, PressureDiagram, Toggle } from "../components";
+import { Button, Card, Empty, Field, PressureDiagram, SectionTitle, StateText, Toggle } from "../components";
 
 const actionLabel = (action: ChannelAction) => {
   switch (action.type) {
@@ -124,7 +124,7 @@ export function LivePages({
         subtitle="Page order and encoder assignments stored in AppData"
         actions={
           <>
-            {dirty && <span className="unsaved">Unsaved changes</span>}
+            {dirty && <StateText tone="warn">Unsaved changes</StateText>}
             <Button
               variant="primary"
               disabled={!dirty}
@@ -160,11 +160,25 @@ export function LivePages({
             <div className="split">
               <div className="hstack">
                 <div className="page-order">
-                  <button className="icon-button" onClick={() => movePage(index, -1)} title="Move left">
-                    ↑
+                  <button
+                    className="icon-button"
+                    onClick={() => movePage(index, -1)}
+                    title="Move left"
+                    aria-label="Move page left"
+                  >
+                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M13 8H3M7 4 3 8l4 4" />
+                    </svg>
                   </button>
-                  <button className="icon-button" onClick={() => movePage(index, 1)} title="Move right">
-                    ↓
+                  <button
+                    className="icon-button"
+                    onClick={() => movePage(index, 1)}
+                    title="Move right"
+                    aria-label="Move page right"
+                  >
+                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M3 8h10M9 4l4 4-4 4" />
+                    </svg>
                   </button>
                 </div>
                 <span className={`page-index ${page.default ? "default" : ""}`}>
@@ -174,13 +188,13 @@ export function LivePages({
               <div className="hstack">
                 <Button
                   size="sm"
-                  variant={page.default ? "primary" : "ghost"}
+                  variant={page.default ? "secondary" : "ghost"}
                   onClick={() => setDefault(index)}
                 >
-                  default
+                  Default
                 </Button>
                 <Button size="sm" variant="danger" onClick={() => deletePage(index)}>
-                  remove
+                  Remove
                 </Button>
               </div>
             </div>
@@ -285,7 +299,7 @@ export function LivePages({
       <Card title="Page behavior" subtitle="Device parameters and mixer navigation">
         <div className="grid-2">
           <div className="vstack">
-            <span className="eyebrow">Device page</span>
+            <SectionTitle title="Device page" />
             <Field
               label="Skip parameters"
               hint="Comma-separated parameter names hidden from the eight device encoders."
@@ -306,7 +320,7 @@ export function LivePages({
             </Field>
           </div>
           <div className="vstack">
-            <span className="eyebrow">Mixer page</span>
+            <SectionTitle title="Mixer page" />
             <div className="form-grid">
               <Field label="Bank size">
                 <input

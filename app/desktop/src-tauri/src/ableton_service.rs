@@ -18,6 +18,8 @@ pub struct AbletonSnapshot {
     pub state: Option<AbletonState>,
     /// Monotonic counter for consumers that need each full state packet once.
     pub state_seq: u64,
+    /// Unix milliseconds of the last state packet, for feedback freshness in the shell.
+    pub last_state_ms: Option<u64>,
     /// Latest interleaved left/right meter values.
     pub meters: Vec<f32>,
     /// Monotonic counter for consumers that need each meter packet once.
@@ -33,10 +35,18 @@ impl AbletonSnapshot {
             error,
             state: None,
             state_seq: 0,
+            last_state_ms: None,
             meters: Vec::new(),
             meter_seq: 0,
         }
     }
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_millis() as u64)
+        .unwrap_or_default()
 }
 
 pub fn start(
@@ -51,6 +61,7 @@ pub fn start(
             let mut client: Option<AbletonClient> = None;
             let mut last_attempt = Instant::now() - Duration::from_secs(10);
             let mut state_seq = 0u64;
+            let mut last_state_ms: Option<u64> = None;
             let mut meter_seq = 0u64;
             let mut latest_state: Option<AbletonState> = None;
             let mut latest_meters: Vec<f32> = Vec::new();
@@ -67,6 +78,7 @@ pub fn start(
                             client = Some(new_client);
                             latest_state = None;
                             latest_meters.clear();
+                            last_state_ms = None;
                             publish(
                                 &app,
                                 &status,
@@ -77,6 +89,7 @@ pub fn start(
                                     error: None,
                                     state: None,
                                     state_seq,
+                                    last_state_ms,
                                     meters: Vec::new(),
                                     meter_seq,
                                 },
@@ -104,6 +117,7 @@ pub fn start(
                         client = None;
                         latest_state = None;
                         latest_meters.clear();
+                        last_state_ms = None;
                         publish(
                             &app,
                             &status,
@@ -114,6 +128,7 @@ pub fn start(
                                 error: Some(format!("{error:#}")),
                                 state: None,
                                 state_seq,
+                                last_state_ms: None,
                                 meters: Vec::new(),
                                 meter_seq,
                             },
@@ -126,6 +141,7 @@ pub fn start(
                     match active.recv_packet(Duration::from_millis(20)) {
                         Ok(Some(AbletonPacket::State(state))) => {
                             state_seq += 1;
+                            last_state_ms = Some(now_ms());
                             latest_state = Some(state.clone());
                             latest_meters.clear();
                             last_emit = Instant::now();
@@ -139,6 +155,7 @@ pub fn start(
                                     error: None,
                                     state: Some(state),
                                     state_seq,
+                                    last_state_ms,
                                     meters: Vec::new(),
                                     meter_seq,
                                 },
@@ -168,6 +185,7 @@ pub fn start(
                                     error: None,
                                     state: Some(state.clone()),
                                     state_seq,
+                                    last_state_ms,
                                     meters: latest_meters.clone(),
                                     meter_seq,
                                 },

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { AppSettings } from "../types";
-import { Button, Card, Field } from "../components";
+import { Button, Card, Field, StateText } from "../components";
 import { LED_PALETTE } from "../ledPalette";
 
 type LedTarget =
@@ -18,11 +18,11 @@ const LED_TARGETS: Array<{ key: LedTarget; label: string }> = [
   { key: "pad_loaded_color", label: "Pad loaded" },
 ];
 
-const LED_LEVELS = ["Dim", "Low", "Medium", "Bright"] as const;
+const LED_LEVELS = ["Bright", "Medium", "Low", "Dim"] as const;
 
 const LED_COLUMNS = Array.from({ length: 18 }, (_, index) => ({
   name: LED_PALETTE[index * 4].name,
-  entries: LED_PALETTE.slice(index * 4, index * 4 + 4),
+  entries: LED_PALETTE.slice(index * 4, index * 4 + 4).reverse(),
 }));
 
 export function Display({
@@ -64,7 +64,7 @@ export function Display({
         subtitle="Screens, refresh and test patterns"
         actions={
           <>
-            {dirty && <span className="unsaved">Unsaved changes</span>}
+            {dirty && <StateText tone="warn">Unsaved changes</StateText>}
             <Button
               variant="primary"
               disabled={!dirty}
@@ -97,7 +97,7 @@ export function Display({
             </Field>
             <Field
               label="Typeface"
-              hint="Embedded IBM Plex Mono by default, or an absolute path to a .ttf/.otf file. Changing it restarts the live surface."
+              hint="Embedded IBM Plex Mono by default, or an absolute path to a .ttf/.otf file. Changes apply without restarting the surface."
             >
               <input
                 type="text"
@@ -160,36 +160,45 @@ export function Display({
               : `${selectedLedLabel}: custom colour outside the palette`}
           </span>
         </div>
-        <div className="led-palette" role="grid" aria-label="MK3 LED palette">
-          {LED_LEVELS.map((level, levelIndex) => (
-            <div className="led-palette-row" role="row" key={level}>
-              <span className="led-level" role="rowheader">
-                {level}
-              </span>
-              {LED_COLUMNS.map((column) => {
-                const entry = column.entries[levelIndex];
-                const selected = entry.index === selectedLedIndex;
-                return (
-                  <button
-                    type="button"
-                    role="gridcell"
-                    key={entry.index}
-                    className={`led-swatch ${selected ? "selected" : ""}`}
-                    style={{ background: entry.hex }}
-                    title={`${entry.name} / ${entry.intensity}`}
-                    aria-label={`${entry.name} ${entry.intensity}`}
-                    aria-selected={selected}
-                    onClick={() => chooseLedColor(entry.hex)}
-                  />
-                );
-              })}
-            </div>
-          ))}
+        <div className="led-palette-grid">
+          <div className="led-levels" aria-hidden="true">
+            {LED_LEVELS.map((level) => (
+              <span key={level}>{level}</span>
+            ))}
+          </div>
+          <div className="led-palette" role="grid" aria-label="MK3 LED palette">
+            {LED_LEVELS.map((level, levelIndex) => (
+              <div
+                className="led-palette-row"
+                role="row"
+                aria-label={level}
+                key={level}
+              >
+                {LED_COLUMNS.map((column) => {
+                  const entry = column.entries[levelIndex];
+                  const selected = entry.index === selectedLedIndex;
+                  return (
+                    <button
+                      type="button"
+                      role="gridcell"
+                      key={entry.index}
+                      className={`led-swatch ${selected ? "selected" : ""}`}
+                      style={{ background: entry.hex }}
+                      title={`${entry.name} / ${entry.intensity}`}
+                      aria-label={`${entry.name} ${entry.intensity}`}
+                      aria-selected={selected}
+                      onClick={() => chooseLedColor(entry.hex)}
+                    />
+                  );
+                })}
+              </div>
+            ))}
+          </div>
         </div>
         <p className="field-hint">
-          Select a target above, then click a palette swatch. These are the
-          exact 18 hues and four brightness levels available on the MK3.
-          Selections save immediately.
+          Select a target above, then click a square. These are the exact 18
+          hues and four brightness levels available on the MK3. Selections save
+          immediately.
         </p>
         {selectedLedIndex < 0 && (
           <p className="field-hint">

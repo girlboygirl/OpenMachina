@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useState } from "react";
 import type { AbletonCommand, AbletonSnapshot } from "../types";
-import { Button, Card, Empty, Meter, SectionTitle } from "../components";
+import { Button, Card, Empty, Meter, SectionTitle, StateText } from "../components";
 import { volumeLabel, volumeReadout } from "../volume";
 
 export function Ableton({
   ableton,
+  busy,
   onCommand,
   onRefresh,
 }: {
   ableton: AbletonSnapshot | null;
+  busy: boolean;
   onCommand: (command: AbletonCommand) => void;
   onRefresh: () => void;
 }) {
@@ -50,9 +52,9 @@ export function Ableton({
         subtitle="Live control and session state"
         actions={
           <>
-            <span className={ableton.connected ? "state-good" : "state-bad"}>
+            <StateText tone={ableton.connected ? "good" : "bad"}>
               {ableton.connected ? "Connected" : "Offline"}
-            </span>
+            </StateText>
             <Button size="sm" onClick={onRefresh}>
               Refresh
             </Button>
@@ -70,27 +72,37 @@ export function Ableton({
               <Button
                 variant="primary"
                 onClick={() => onCommand({ type: "play" })}
-                disabled={state.playing}
+                disabled={busy || state.playing}
+                title="Play (Space)"
               >
                 Play
               </Button>
               <Button
                 onClick={() => onCommand({ type: "stop" })}
-                disabled={!state.playing}
+                disabled={busy || !state.playing}
+                title="Stop (Space)"
               >
                 Stop
               </Button>
               <Button
                 variant={state.recording ? "danger" : "secondary"}
+                disabled={busy}
                 onClick={() => onCommand({ type: "record", enabled: !state.recording })}
               >
                 {state.recording ? "Stop recording" : "Record"}
               </Button>
               <div className="transport-readout">
-                <span className={state.playing ? "state-good" : "state-muted"}>
+                <StateText
+                  tone={state.playing ? "good" : "neutral"}
+                  icon={state.playing ? "play" : "minus"}
+                >
                   {state.playing ? "Playing" : "Stopped"}
-                </span>
-                {state.recording && <span className="state-bad">Recording</span>}
+                </StateText>
+                {state.recording && (
+                  <StateText tone="bad" icon="record">
+                    Recording
+                  </StateText>
+                )}
                 <span>{state.tempo.toFixed(2)} BPM</span>
               </div>
               <Button
@@ -248,7 +260,7 @@ export function Ableton({
                 deviceOn && (
                   <Button
                     size="sm"
-                    variant={deviceOn.value >= 0.5 ? "secondary" : "danger"}
+                    variant="secondary"
                     onClick={() =>
                       onCommand({
                         type: "set_device_on",

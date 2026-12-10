@@ -23,6 +23,7 @@ export const isTauri =
 
 const mockSettings: AppSettings = {
   audio_tap_port: 57130,
+  spectrum_bands: 12,
   ableton_control_port: 57131,
   ableton_feedback_port: 57132,
   display_fps: 30,
@@ -213,6 +214,7 @@ const mockAbleton: AbletonSnapshot = {
   error: null,
   state: mockAbletonState,
   state_seq: 1,
+  last_state_ms: Date.now(),
 };
 
 const mockAudioStatus: AudioSnapshot = {
@@ -232,6 +234,9 @@ const mockAudioStatus: AudioSnapshot = {
   true_peak_dbtp: -0.9,
   spectrum_l: [0.2, 0.35, 0.5, 0.42, 0.3, 0.26, 0.2, 0.16, 0.12, 0.09, 0.06, 0.03],
   spectrum_r: [0.18, 0.3, 0.45, 0.38, 0.28, 0.24, 0.18, 0.14, 0.1, 0.08, 0.05, 0.03],
+  spectrum_bands: 12,
+  messages_per_second: 1080,
+  poll_micros: 34,
   error: null,
 };
 
@@ -255,7 +260,7 @@ const mockMidiStatus: MidiStatus = {
   profile: "Default (demo)",
   output_port: null,
   messages: 0,
-  error: "Live surface mode",
+  error: null,
   keyboard_mode: false,
   scale_active: false,
   scale_label: null,
@@ -456,6 +461,11 @@ export async function refreshHardware(): Promise<HardwareInfo> {
   return invoke<HardwareInfo>("refresh_hardware");
 }
 
+export async function reconnectHardware(): Promise<void> {
+  if (!isTauri) return;
+  await invoke("reconnect_hardware");
+}
+
 export async function listMidiPorts(): Promise<string[]> {
   if (!isTauri) return structuredClone(mockBootstrap.midi_ports);
   return invoke<string[]>("list_midi_ports");
@@ -478,7 +488,15 @@ export async function runDisplayTest(pattern: "amber" | "white" | "off"): Promis
 export async function subscribeAbleton(
   callback: (snapshot: AbletonSnapshot) => void,
 ): Promise<UnlistenFn> {
-  if (!isTauri) return () => {};
+  if (!isTauri) {
+    // Demo mode: tick the feedback counter so liveness matches a live remote script.
+    const timer = window.setInterval(() => {
+      mockAbleton.last_state_ms = Date.now();
+      mockAbleton.state_seq += 1;
+      callback(structuredClone(mockAbleton));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }
   return listen<AbletonSnapshot>("ableton-state", (event) => callback(event.payload));
 }
 

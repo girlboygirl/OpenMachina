@@ -15,7 +15,29 @@ use anyhow::{Context, Result};
 use serde::Serialize;
 
 pub const STALE_AFTER: Duration = Duration::from_secs(2);
-pub const SPECTRUM_BANDS: usize = 12;
+pub const DEFAULT_SPECTRUM_BANDS: usize = 12;
+pub const MIN_SPECTRUM_BANDS: usize = 12;
+pub const MAX_SPECTRUM_BANDS: usize = 256;
+
+/// Spectrum bands are even counts from 12 to 256 so the tap and the listener
+/// always agree on a band plan.
+pub fn valid_spectrum_bands(bands: usize) -> bool {
+    (MIN_SPECTRUM_BANDS..=MAX_SPECTRUM_BANDS).contains(&bands) && bands % 2 == 0
+}
+
+pub fn normalize_spectrum_bands(bands: usize) -> usize {
+    (bands.clamp(MIN_SPECTRUM_BANDS, MAX_SPECTRUM_BANDS) & !1).max(MIN_SPECTRUM_BANDS)
+}
+
+/// UDP port the tap listens on for `/mk3/tap/bands` control messages.
+pub const TAP_CONTROL_PORT: u16 = 57133;
+
+pub fn encode_tap_bands(bands: usize) -> Vec<u8> {
+    mk3_osc::encode(
+        "/mk3/tap/bands",
+        &[mk3_osc::OscArg::Int(normalize_spectrum_bands(bands) as i32)],
+    )
+}
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
 pub struct AudioLevels {
@@ -69,22 +91,37 @@ impl Loudness {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Spectrum {
-    pub left: [f32; SPECTRUM_BANDS],
-    pub right: [f32; SPECTRUM_BANDS],
+    pub left: Vec<f32>,
+    pub right: Vec<f32>,
 }
 
 impl Default for Spectrum {
     fn default() -> Self {
-        Self {
-            left: [0.0; SPECTRUM_BANDS],
-            right: [0.0; SPECTRUM_BANDS],
-        }
+        Self::new(DEFAULT_SPECTRUM_BANDS)
     }
 }
 
 impl Spectrum {
+    pub fn new(bands: usize) -> Self {
+        let bands = normalize_spectrum_bands(bands);
+        Self {
+            left: vec![0.0; bands],
+            right: vec![0.0; bands],
+        }
+    }
+
+    pub fn bands(&self) -> usize {
+        self.left.len()
+    }
+
+    pub fn resize(&mut self, bands: usize) {
+        let bands = normalize_spectrum_bands(bands);
+        self.left.resize(bands, 0.0);
+        self.right.resize(bands, 0.0);
+    }
+
     pub fn apply(&mut self, message: &osc::OscMessage) -> bool {
         let Some(value) = message.floats.first().copied() else {
             return false;
@@ -97,7 +134,7 @@ impl Spectrum {
             .strip_prefix("/mk3/audio/spec")
             .and_then(|rest| rest.get(1..))
             .and_then(|index| index.parse::<usize>().ok())
-            .filter(|index| *index < SPECTRUM_BANDS)
+            .filter(|index| *index < self.bands() && *index < self.right.len())
         else {
             return false;
         };
@@ -161,8 +198,11 @@ impl AudioUpdate {
             range_lu: self.loudness.range_lu,
             sample_peak_dbfs: self.loudness.sample_peak_dbfs,
             true_peak_dbtp: self.loudness.true_peak_dbtp,
-            spectrum_l: self.spectrum.left,
-            spectrum_r: self.spectrum.right,
+            spectrum_l: self.spectrum.left.clone(),
+            spectrum_r: self.spectrum.right.clone(),
+            spectrum_bands: self.spectrum.bands(),
+            messages_per_second: 0.0,
+            poll_micros: 0.0,
             error: self.error.clone(),
         }
     }
@@ -184,8 +224,12 @@ pub struct AudioSnapshot {
     pub range_lu: f32,
     pub sample_peak_dbfs: f32,
     pub true_peak_dbtp: f32,
-    pub spectrum_l: [f32; SPECTRUM_BANDS],
-    pub spectrum_r: [f32; SPECTRUM_BANDS],
+    pub spectrum_l: Vec<f32>,
+    pub spectrum_r: Vec<f32>,
+    /// Temporary performance readouts for the band-count experiment.
+    pub spectrum_bands: usize,
+    pub messages_per_second: f32,
+    pub poll_micros: f32,
     pub error: Option<String>,
 }
 
@@ -230,16 +274,21 @@ pub struct AudioState {
 }
 
 impl AudioState {
-    pub fn starting(port: u16) -> Self {
+    pub fn starting(port: u16, bands: usize) -> Self {
         Self {
-            tap: AudioSnapshot::disconnected(port, Some("Starting audio tap listener".to_string())),
+            tap: AudioSnapshot::disconnected(
+                port,
+                Some("Starting audio tap listener".to_string()),
+                bands,
+            ),
             system: SystemSnapshot::disconnected(Some("Starting Windows system meter".to_string())),
         }
     }
 }
 
 impl AudioSnapshot {
-    pub fn listening(port: u16) -> Self {
+    pub fn listening(port: u16, bands: usize) -> Self {
+        let bands = normalize_spectrum_bands(bands);
         Self {
             listening: true,
             port,
@@ -255,13 +304,17 @@ impl AudioSnapshot {
             range_lu: 0.0,
             sample_peak_dbfs: -120.0,
             true_peak_dbtp: -120.0,
-            spectrum_l: [0.0; SPECTRUM_BANDS],
-            spectrum_r: [0.0; SPECTRUM_BANDS],
+            spectrum_l: vec![0.0; bands],
+            spectrum_r: vec![0.0; bands],
+            spectrum_bands: bands,
+            messages_per_second: 0.0,
+            poll_micros: 0.0,
             error: None,
         }
     }
 
-    pub fn disconnected(port: u16, error: Option<String>) -> Self {
+    pub fn disconnected(port: u16, error: Option<String>, bands: usize) -> Self {
+        let bands = normalize_spectrum_bands(bands);
         Self {
             listening: false,
             port,
@@ -277,8 +330,11 @@ impl AudioSnapshot {
             range_lu: 0.0,
             sample_peak_dbfs: -120.0,
             true_peak_dbtp: -120.0,
-            spectrum_l: [0.0; SPECTRUM_BANDS],
-            spectrum_r: [0.0; SPECTRUM_BANDS],
+            spectrum_l: vec![0.0; bands],
+            spectrum_r: vec![0.0; bands],
+            spectrum_bands: bands,
+            messages_per_second: 0.0,
+            poll_micros: 0.0,
             error,
         }
     }
@@ -295,7 +351,7 @@ pub struct AudioTap {
 }
 
 impl AudioTap {
-    pub fn bind(port: u16) -> Result<Self> {
+    pub fn bind(port: u16, bands: usize) -> Result<Self> {
         let socket = UdpSocket::bind(("127.0.0.1", port))
             .with_context(|| format!("failed to bind audio tap UDP port {port}"))?;
         socket
@@ -305,11 +361,21 @@ impl AudioTap {
             socket,
             levels: AudioLevels::default(),
             loudness: Loudness::default(),
-            spectrum: Spectrum::default(),
+            spectrum: Spectrum::new(bands),
             last_packet: None,
             packets: 0,
             buffer: [0u8; 2048],
         })
+    }
+
+    /// Apply a new band count without rebinding the socket. The listener
+    /// ignores indices past the new count until the tap is rebuilt for it.
+    pub fn set_bands(&mut self, bands: usize) {
+        self.spectrum.resize(bands);
+    }
+
+    pub fn bands(&self) -> usize {
+        self.spectrum.bands()
     }
 
     pub fn poll(&mut self) -> AudioUpdate {
@@ -336,7 +402,7 @@ impl AudioTap {
         AudioUpdate {
             levels: self.levels,
             loudness: self.loudness,
-            spectrum: self.spectrum,
+            spectrum: self.spectrum.clone(),
             stale,
             packets: self.packets,
             received,
@@ -436,8 +502,49 @@ mod tests {
     }
 
     #[test]
+    fn resizing_spectrum_keeps_existing_bands() {
+        let mut spectrum = Spectrum::new(12);
+        spectrum.left[11] = 0.7;
+        spectrum.resize(16);
+        assert_eq!(spectrum.bands(), 16);
+        assert!((spectrum.left[11] - 0.7).abs() < 0.001);
+        assert!(spectrum.apply(&osc::OscMessage {
+            address: "/mk3/audio/specL15".to_string(),
+            floats: vec![0.3],
+        }));
+        spectrum.resize(12);
+        assert_eq!(spectrum.bands(), 12);
+        assert!(!spectrum.apply(&osc::OscMessage {
+            address: "/mk3/audio/specL15".to_string(),
+            floats: vec![0.3],
+        }));
+    }
+
+    #[test]
+    fn normalizes_spectrum_band_counts() {
+        assert!(valid_spectrum_bands(12));
+        assert!(valid_spectrum_bands(64));
+        assert!(valid_spectrum_bands(256));
+        assert!(!valid_spectrum_bands(11));
+        assert!(!valid_spectrum_bands(13));
+        assert!(!valid_spectrum_bands(258));
+        assert_eq!(normalize_spectrum_bands(13), 12);
+        assert_eq!(normalize_spectrum_bands(65), 64);
+        assert_eq!(normalize_spectrum_bands(257), 256);
+        assert_eq!(normalize_spectrum_bands(1), 12);
+    }
+
+    #[test]
+    fn encodes_tap_band_control_message() {
+        let packet = encode_tap_bands(13);
+        let message = mk3_osc::parse(&packet).expect("parse tap control message");
+        assert_eq!(message.address, "/mk3/tap/bands");
+        assert_eq!(message.values, vec![mk3_osc::OscValue::Int(12)]);
+    }
+
+    #[test]
     fn tap_applies_spectrum_messages() {
-        let mut tap = AudioTap::bind(0).expect("bind test audio tap");
+        let mut tap = AudioTap::bind(0, 12).expect("bind test audio tap");
         assert!(tap.apply_osc(&osc::OscMessage {
             address: "/mk3/audio/specL3".to_string(),
             floats: vec![0.4],
@@ -452,8 +559,25 @@ mod tests {
     }
 
     #[test]
+    fn tap_resizes_bands_live() {
+        let mut tap = AudioTap::bind(0, 12).expect("bind test audio tap");
+        tap.set_bands(16);
+        assert_eq!(tap.bands(), 16);
+        assert!(tap.apply_osc(&osc::OscMessage {
+            address: "/mk3/audio/specL15".to_string(),
+            floats: vec![0.6],
+        }));
+        tap.set_bands(12);
+        assert_eq!(tap.bands(), 12);
+        assert!(!tap.apply_osc(&osc::OscMessage {
+            address: "/mk3/audio/specL15".to_string(),
+            floats: vec![0.6],
+        }));
+    }
+
+    #[test]
     fn tap_polls_spectrum_packets() {
-        let mut tap = AudioTap::bind(0).expect("bind test audio tap");
+        let mut tap = AudioTap::bind(0, 12).expect("bind test audio tap");
         let port = tap.socket.local_addr().expect("tap address").port();
         let sender = UdpSocket::bind(("127.0.0.1", 0)).expect("bind test sender");
 

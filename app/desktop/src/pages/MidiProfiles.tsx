@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import type { AppSettings, Mapping, MidiStatus, Profile, SurfaceMode } from "../types";
-import { Button, Card, Empty, Field, Toggle } from "../components";
+import { Button, Card, Empty, Field, StateText, Toggle } from "../components";
 
 function mappingForType(type: string): Mapping {
   switch (type) {
@@ -75,9 +75,9 @@ export function MidiProfiles({
         title="MIDI bridge"
         subtitle="Standalone MK3 control-to-MIDI service"
         actions={
-          <span className={mode === "midi" ? "state-accent" : "state-muted"}>
+          <StateText tone={mode === "midi" ? "good" : "neutral"}>
             {mode === "midi" ? "MIDI mode" : "Inactive"}
-          </span>
+          </StateText>
         }
       >
         <div className="vstack">
@@ -92,17 +92,17 @@ export function MidiProfiles({
                   : (status.error ?? "MIDI bridge is stopped")}
               </span>
             </div>
-            <span
-              className={
+            <StateText
+              tone={
                 status.running
-                  ? "state-good"
+                  ? "good"
                   : status.error
-                    ? "state-bad"
-                    : "state-muted"
+                    ? "bad"
+                    : "neutral"
               }
             >
               {status.running ? "Running" : "Stopped"}
-            </span>
+            </StateText>
           </div>
 
           <div className="list-row">
@@ -118,17 +118,17 @@ export function MidiProfiles({
                       : (status.scale_reason ?? "Scale unavailable")}
               </span>
             </div>
-            <span
-              className={
+            <StateText
+              tone={
                 status.keyboard_mode && status.scale_active
-                  ? "state-good"
+                  ? "good"
                   : status.keyboard_mode
-                    ? "state-warn"
-                    : "state-muted"
+                    ? "warn"
+                    : "neutral"
               }
             >
               {status.keyboard_mode ? "On" : "Off"}
-            </span>
+            </StateText>
           </div>
 
           <div className="grid-2">
@@ -163,7 +163,7 @@ export function MidiProfiles({
                   <>
                     <Button
                       size="sm"
-                      variant={status.running ? "danger" : "primary"}
+                      variant={status.running ? "secondary" : "primary"}
                       onClick={status.running ? onStop : onStart}
                     >
                       {status.running ? "Stop MIDI" : "Start MIDI"}
@@ -200,7 +200,7 @@ export function MidiProfiles({
         subtitle="Maps MK3 controls to a standalone MIDI output"
         actions={
           <>
-            {dirty && <span className="unsaved">Unsaved changes</span>}
+            {dirty && <StateText tone="warn">Unsaved changes</StateText>}
             <Button
               variant="primary"
               disabled={!dirty}

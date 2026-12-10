@@ -55,6 +55,7 @@ pub fn run() {
             commands::stop_live,
             commands::stop_midi,
             commands::refresh_hardware,
+            commands::reconnect_hardware,
             commands::list_midi_ports,
             commands::run_led_test,
             commands::run_display_test,

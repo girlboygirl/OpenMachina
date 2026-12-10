@@ -123,6 +123,92 @@ pub fn run_display_test(pattern: &str) -> Result<String> {
     Ok(format!("Display pattern '{pattern}' sent to both screens"))
 }
 
+#[cfg(windows)]
+pub fn reset_device() -> Result<String> {
+    use windows::Win32::Devices::DeviceAndDriverInstallation::{
+        CM_GETIDLIST_FILTER_ENUMERATOR, CM_Get_Device_ID_List_SizeW, CM_Get_Device_ID_ListW,
+        CM_LOCATE_DEVNODE_NORMAL, CM_Locate_DevNodeW, CM_REENUMERATE_SYNCHRONOUS,
+        CM_Reenumerate_DevNode, CR_SUCCESS,
+    };
+    use windows::core::PCWSTR;
+
+    fn wide(value: &str) -> Vec<u16> {
+        value.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    let filter = wide("USB");
+    let mut length = 0u32;
+    let result = unsafe {
+        CM_Get_Device_ID_List_SizeW(
+            &mut length,
+            PCWSTR(filter.as_ptr()),
+            CM_GETIDLIST_FILTER_ENUMERATOR,
+        )
+    };
+    if result != CR_SUCCESS {
+        return Err(anyhow::anyhow!(
+            "failed to enumerate USB devices (0x{:x})",
+            result.0
+        ));
+    }
+    let mut buffer = vec![0u16; length as usize];
+    let result = unsafe {
+        CM_Get_Device_ID_ListW(
+            PCWSTR(filter.as_ptr()),
+            &mut buffer,
+            CM_GETIDLIST_FILTER_ENUMERATOR,
+        )
+    };
+    if result != CR_SUCCESS {
+        return Err(anyhow::anyhow!(
+            "failed to list USB devices (0x{:x})",
+            result.0
+        ));
+    }
+    let prefix = format!(
+        "USB\\VID_{:04X}&PID_{:04X}\\",
+        mk3_protocol::VID_NI,
+        mk3_protocol::PID_MK3
+    );
+    let Some(id) = buffer.split(|&unit| unit == 0).find(|id| {
+        let text = String::from_utf16_lossy(id);
+        text.starts_with(&prefix) && !text.contains("&MI_")
+    }) else {
+        return Err(anyhow::anyhow!("Maschine MK3 not found on USB"));
+    };
+    let mut device_id = id.to_vec();
+    device_id.push(0);
+    let mut devinst = 0u32;
+    let result = unsafe {
+        CM_Locate_DevNodeW(
+            &mut devinst,
+            PCWSTR(device_id.as_ptr()),
+            CM_LOCATE_DEVNODE_NORMAL,
+        )
+    };
+    if result != CR_SUCCESS {
+        return Err(anyhow::anyhow!(
+            "failed to locate MK3 device (0x{:x})",
+            result.0
+        ));
+    }
+    let result = unsafe { CM_Reenumerate_DevNode(devinst, CM_REENUMERATE_SYNCHRONOUS) };
+    if result != CR_SUCCESS {
+        return Err(anyhow::anyhow!(
+            "failed to restart MK3 device (0x{:x})",
+            result.0
+        ));
+    }
+    Ok("MK3 USB device restarted".to_string())
+}
+
+#[cfg(not(windows))]
+pub fn reset_device() -> Result<String> {
+    Err(anyhow::anyhow!(
+        "hardware reset is only supported on Windows"
+    ))
+}
+
 pub fn midi_ports() -> Result<Vec<String>> {
     let output = midir::MidiOutput::new("OpenMachina desktop")?;
     let mut names = Vec::new();

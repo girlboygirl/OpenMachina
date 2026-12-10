@@ -19,6 +19,7 @@ import {
   loadBootstrap,
   refreshAbleton,
   refreshHardware,
+  reconnectHardware,
   runDisplayTest,
   runLedTest,
   saveLiveConfig,
@@ -33,7 +34,7 @@ import {
   subscribeLive,
   subscribeMidi,
 } from "./api";
-import { Button } from "./components";
+import { Button, StatusMark } from "./components";
 import { Dashboard } from "./pages/Dashboard";
 import { Status } from "./pages/Status";
 import { Ableton } from "./pages/Ableton";
@@ -57,7 +58,7 @@ const navItems: Array<{ id: PageId; label: string }> = [
 function NavIcon({ page }: { page: PageId }) {
   return (
     <span className="nav-icon" aria-hidden="true">
-      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
         {page === "dashboard" && (
           <>
             <rect x="2.2" y="2.2" width="4.4" height="4.4" rx="1" />
@@ -117,7 +118,7 @@ function NavIcon({ page }: { page: PageId }) {
 }
 
 const pageMeta: Record<PageId, { title: string; subtitle: string }> = {
-  dashboard: { title: "Dashboard", subtitle: "Session, transport and surface mode" },
+  dashboard: { title: "Dashboard", subtitle: "Rig readiness, surface mode and live feedback" },
   status: { title: "Status", subtitle: "Connections, diagnostics and controller tests" },
   ableton: { title: "Ableton", subtitle: "Transport, tracks and devices" },
   live: { title: "Live Pages", subtitle: "Page order and encoder assignments" },
@@ -146,6 +147,8 @@ export default function App() {
   const [page, setPageState] = useState<PageId>(() => pageFromHash());
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<Toast>(null);
+  const [commandBusy, setCommandBusy] = useState(false);
+  const [surfaceBusy, setSurfaceBusy] = useState(false);
 
   function notify(kind: "success" | "error", message: string) {
     setToast({ kind, message });
@@ -250,11 +253,41 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [toast]);
 
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.defaultPrevented || event.repeat) return;
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      const target = event.target instanceof HTMLElement ? event.target : null;
+      if (target?.closest("input, textarea, select, [contenteditable='true']")) return;
+      if (event.key === "Escape") {
+        setToast(null);
+        return;
+      }
+      if (event.key === " ") {
+        if (target?.closest("button, a")) return;
+        event.preventDefault();
+        void handleCommand({ type: ableton?.state?.playing ? "stop" : "play" });
+        return;
+      }
+      const index = Number(event.key);
+      if (Number.isInteger(index) && index >= 1 && index <= navItems.length) {
+        setPage(navItems[index - 1].id);
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [ableton?.state?.playing]);
+
   async function handleCommand(command: AbletonCommand) {
+    const transport =
+      command.type === "play" || command.type === "stop" || command.type === "record";
+    if (transport) setCommandBusy(true);
     try {
       await sendAbleton(command);
     } catch (cause) {
       notify("error", String(cause));
+    } finally {
+      if (transport) setCommandBusy(false);
     }
   }
 
@@ -295,6 +328,7 @@ export default function App() {
   }
 
   async function handleSetSurfaceMode(mode: SurfaceMode) {
+    setSurfaceBusy(true);
     try {
       const status = await setSurfaceMode(mode);
       setSurfaceModeState(status.mode);
@@ -311,24 +345,32 @@ export default function App() {
       notify("success", mode === "live" ? "Live surface active" : "MIDI bridge active");
     } catch (cause) {
       notify("error", String(cause));
+    } finally {
+      setSurfaceBusy(false);
     }
   }
 
   async function handleStopLive() {
+    setSurfaceBusy(true);
     try {
       setLiveStatus(await stopLive());
       notify("success", "Live surface stopped");
     } catch (cause) {
       notify("error", String(cause));
+    } finally {
+      setSurfaceBusy(false);
     }
   }
 
   async function handleStopMidi() {
+    setSurfaceBusy(true);
     try {
       setMidiStatus(await stopMidi());
       notify("success", "MIDI bridge stopped");
     } catch (cause) {
       notify("error", String(cause));
+    } finally {
+      setSurfaceBusy(false);
     }
   }
 
@@ -358,6 +400,19 @@ export default function App() {
       notify("success", "Status refreshed");
     } catch (cause) {
       notify("error", String(cause));
+    }
+  }
+
+  async function handleReconnectHardware() {
+    setSurfaceBusy(true);
+    try {
+      await reconnectHardware();
+      await handleRefresh();
+      notify("success", "MK3 reconnected");
+    } catch (cause) {
+      notify("error", String(cause));
+    } finally {
+      setSurfaceBusy(false);
     }
   }
 
@@ -426,10 +481,12 @@ export default function App() {
           </div>
         </div>
         <nav className="nav">
-          {navItems.map((item) => (
+          {navItems.map((item, index) => (
             <button
               key={item.id}
               className={page === item.id ? "active" : ""}
+              aria-current={page === item.id ? "page" : undefined}
+              title={`${item.label} (${index + 1})`}
               onClick={() => setPage(item.id)}
             >
               <NavIcon page={item.id} />
@@ -454,14 +511,17 @@ export default function App() {
               ableton={ableton}
               liveStatus={liveStatus ?? bootstrap.live_status}
               midiStatus={midiStatus ?? bootstrap.midi_status}
+              audioStatus={audioStatus ?? bootstrap.audio_status}
               surfaceMode={surfaceMode}
+              surfaceBusy={surfaceBusy}
               onNavigate={setPage}
-              onCommand={(command) => void handleCommand(command)}
-              onSetSurfaceMode={(mode) => void handleSetSurfaceMode(mode)}
-              onStartLive={() => void handleSetSurfaceMode("live")}
-              onStartMidi={() => void handleSetSurfaceMode("midi")}
-              onStopLive={() => void handleStopLive()}
-              onStopMidi={() => void handleStopMidi()}
+              onSelectSurfaceMode={(mode) => void handleSetSurfaceMode(mode)}
+              onStartSurface={() => void handleSetSurfaceMode(surfaceMode)}
+              onStopSurface={() =>
+                void (surfaceMode === "live" ? handleStopLive() : handleStopMidi())
+              }
+              onRefresh={() => void handleRefresh()}
+              onReconnectHardware={() => void handleReconnectHardware()}
             />
           )}
           {page === "status" && (
@@ -478,6 +538,7 @@ export default function App() {
           {page === "ableton" && (
             <Ableton
               ableton={ableton}
+              busy={commandBusy}
               onCommand={(command) => void handleCommand(command)}
               onRefresh={() => void refreshAbleton().catch((cause) => notify("error", String(cause)))}
             />
@@ -528,10 +589,32 @@ export default function App() {
       </main>
 
       {toast && (
-        <div className={`toast ${toast.kind}`}>
+        <div
+          className={`toast ${toast.kind}`}
+          role={toast.kind === "error" ? "alert" : "status"}
+        >
+          <StatusMark
+            tone={toast.kind === "success" ? "good" : "bad"}
+            icon={toast.kind === "success" ? "link" : "alert"}
+          />
           <span style={{ flex: 1 }}>{toast.message}</span>
-          <button onClick={() => setToast(null)} aria-label="Dismiss">
-            ✕
+          <button
+            className="toast-close"
+            onClick={() => setToast(null)}
+            aria-label="Dismiss"
+          >
+            <svg
+              viewBox="0 0 16 16"
+              width="14"
+              height="14"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              aria-hidden="true"
+            >
+              <path d="m4 4 8 8M12 4l-8 8" />
+            </svg>
           </button>
         </div>
       )}

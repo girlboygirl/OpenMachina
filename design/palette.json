@@ -11,10 +11,10 @@
     "text": "#F2EFE9",
     "muted": "#B7B0A5",
     "dim": "#938B7F",
-    "accent": "#E6A15B",
-    "accent-alt": "#9BA8B8",
-    "good": "#7BCF9B",
-    "warn": "#E3B35C",
-    "bad": "#E67882"
+    "accent": "#D99A55",
+    "accent-alt": "#93A6BC",
+    "good": "#79C79B",
+    "warn": "#E5C163",
+    "bad": "#E07A85"
   }
 }

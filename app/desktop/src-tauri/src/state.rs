@@ -1,5 +1,6 @@
 use std::fs;
 use std::path::Path;
+use std::sync::atomic::AtomicUsize;
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 
@@ -28,6 +29,7 @@ pub struct AppState {
     pub midi_status: Arc<Mutex<MidiStatus>>,
     pub midi_service: Mutex<MidiService>,
     pub audio_status: Arc<Mutex<AudioState>>,
+    pub audio_bands: Arc<AtomicUsize>,
     pub audio_service: Mutex<AudioService>,
     pub led_colors: Arc<Mutex<LedColors>>,
     pub startup_warnings: Vec<String>,
@@ -98,8 +100,17 @@ impl AppState {
             Some("Starting Ableton bridge".to_string()),
         )));
         let ableton_tx = ableton_service::start(app.clone(), settings.clone(), status.clone());
-        let audio_status = Arc::new(Mutex::new(AudioState::starting(settings.audio_tap_port)));
-        let audio_service = AudioService::start(app.clone(), &settings, audio_status.clone());
+        let audio_bands = Arc::new(AtomicUsize::new(settings.spectrum_bands));
+        let audio_status = Arc::new(Mutex::new(AudioState::starting(
+            settings.audio_tap_port,
+            settings.spectrum_bands,
+        )));
+        let audio_service = AudioService::start(
+            app.clone(),
+            &settings,
+            audio_status.clone(),
+            audio_bands.clone(),
+        );
         let live_status = Arc::new(Mutex::new(LiveSnapshot::stopped()));
         let midi_status = Arc::new(Mutex::new(MidiStatus::stopped(Some(
             "MIDI bridge inactive".to_string(),
@@ -144,6 +155,7 @@ impl AppState {
             midi_status,
             midi_service: Mutex::new(midi_service),
             audio_status,
+            audio_bands,
             audio_service: Mutex::new(audio_service),
             led_colors,
             startup_warnings,
@@ -215,6 +227,23 @@ impl AppState {
         self.start_live_service(app)
     }
 
+    pub fn update_display_font(&self, bytes: Option<Vec<u8>>) {
+        if let Ok(service) = self.live_service.lock() {
+            service.set_font(bytes);
+        }
+    }
+
+    pub fn reconnect_hardware(&self, app: &AppHandle) -> Result<()> {
+        self.stop_services();
+        let reset = crate::hardware::reset_device();
+        match self.surface_mode()? {
+            SurfaceMode::Live => self.start_live_service(app)?,
+            SurfaceMode::Midi => self.start_midi_service(app)?,
+        }
+        reset?;
+        Ok(())
+    }
+
     fn start_live_service(&self, app: &AppHandle) -> Result<()> {
         let settings = self.settings_snapshot()?;
         let live = self.live_snapshot()?;
@@ -284,7 +313,12 @@ impl AppState {
             .lock()
             .map_err(|_| anyhow!("audio service lock poisoned"))?;
         service.stop();
-        *service = AudioService::start(app.clone(), &settings, self.audio_status.clone());
+        *service = AudioService::start(
+            app.clone(),
+            &settings,
+            self.audio_status.clone(),
+            self.audio_bands.clone(),
+        );
         Ok(())
     }
 

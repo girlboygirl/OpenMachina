@@ -11,7 +11,7 @@ use clap::Args as ClapArgs;
 use mk3_ableton::{
     AbletonClient, AbletonCommand, AbletonState, DEFAULT_CONTROL_PORT, DEFAULT_FEEDBACK_PORT,
 };
-use mk3_live::{AbletonBridge, LedColors, LiveConfig, LiveStatusSink, RunOptions};
+use mk3_live::{AbletonBridge, DisplayFont, LedColors, LiveConfig, LiveStatusSink, RunOptions};
 
 #[derive(Debug, ClapArgs)]
 pub struct Args {
@@ -82,7 +82,7 @@ pub fn run(args: Args) -> Result<()> {
         RunOptions {
             fps: args.fps,
             no_display: args.no_display,
-            font_bytes,
+            font: font_bytes.map(|bytes| DisplayFont::new(Some(bytes))),
             stop: Arc::new(AtomicBool::new(false)),
             max_duration: args.seconds.map(Duration::from_secs),
             audio_state: None,

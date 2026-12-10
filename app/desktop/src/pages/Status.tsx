@@ -1,30 +1,5 @@
 import type { AbletonSnapshot, AudioState, Bootstrap, LiveSnapshot } from "../types";
-import { Button, Empty } from "../components";
-
-type Tone = "good" | "warn" | "bad";
-
-function StatusItem({
-  label,
-  value,
-  detail,
-  tone,
-}: {
-  label: string;
-  value: string;
-  detail: string;
-  tone: Tone;
-}) {
-  return (
-    <div className="status-item">
-      <span className={`status-dot status-${tone}`} aria-hidden="true" />
-      <div className="status-copy">
-        <span className="status-label">{label}</span>
-        <span className={`status-value status-${tone}`}>{value}</span>
-        <span className="status-detail">{detail}</span>
-      </div>
-    </div>
-  );
-}
+import { Button, Empty, StatusItem } from "../components";
 
 export function Status({
   bootstrap,
@@ -52,7 +27,6 @@ export function Status({
       <section className="panel-block">
         <div className="block-head">
           <div>
-            <span className="eyebrow">Runtime</span>
             <h2>Connection status</h2>
           </div>
           <Button size="sm" variant="ghost" onClick={onRefresh}>
@@ -104,14 +78,13 @@ export function Status({
       <section className="panel-block">
         <div className="block-head">
           <div>
-            <span className="eyebrow">Controller</span>
             <h2>Hardware tests</h2>
           </div>
         </div>
         <div className="test-row">
           <div className="test-group">
             <span className="test-label">LEDs</span>
-            <Button size="sm" variant="primary" onClick={() => onLedTest("all")}>
+            <Button size="sm" onClick={() => onLedTest("all")}>
               Light all
             </Button>
             <Button size="sm" onClick={() => onLedTest("off")}>
@@ -120,7 +93,7 @@ export function Status({
           </div>
           <div className="test-group">
             <span className="test-label">Displays</span>
-            <Button size="sm" variant="primary" onClick={() => onDisplayTest("amber")}>
+            <Button size="sm" onClick={() => onDisplayTest("amber")}>
               Amber
             </Button>
             <Button size="sm" onClick={() => onDisplayTest("white")}>
@@ -140,7 +113,6 @@ export function Status({
         <section className="panel-block">
           <div className="block-head">
             <div>
-              <span className="eyebrow">Hardware</span>
               <h2>USB interfaces</h2>
             </div>
           </div>
@@ -183,7 +155,6 @@ export function Status({
         <section className="panel-block">
           <div className="block-head">
             <div>
-              <span className="eyebrow">Runtime</span>
               <h2>Application</h2>
             </div>
           </div>
@@ -224,7 +195,6 @@ export function Status({
       <section className="panel-block">
         <div className="block-head">
           <div>
-            <span className="eyebrow">Notes</span>
             <h2>Driver layout</h2>
           </div>
         </div>

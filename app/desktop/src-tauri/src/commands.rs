@@ -5,11 +5,13 @@ use mk3_config::Profile;
 use mk3_live::{LiveConfig, LiveSnapshot};
 use mk3_midi::keyboard::PressureSettings;
 use serde::Serialize;
+use std::sync::atomic::Ordering;
 use tauri::{AppHandle, State};
 
 use crate::ableton_service::AbletonSnapshot;
 use crate::config::{self, AppSettings, SurfaceMode};
 use crate::hardware::{self, HardwareInfo};
+use crate::live_service;
 use crate::midi_service::MidiStatus;
 use crate::state::AppState;
 
@@ -105,6 +107,9 @@ pub fn save_settings(
     if settings.display_fps == 0 || settings.display_fps > 120 {
         return Err("display FPS must be between 1 and 120".to_string());
     }
+    if !mk3_audio::valid_spectrum_bands(settings.spectrum_bands) {
+        return Err("spectrum bands must be an even number between 12 and 256".to_string());
+    }
     if settings.ableton_control_port == settings.ableton_feedback_port {
         return Err("Ableton control and feedback ports must differ".to_string());
     }
@@ -115,6 +120,12 @@ pub fn save_settings(
         .lock()
         .map_err(|_| "settings lock poisoned".to_string())?
         .clone();
+    let font_changed = previous.display_font != settings.display_font;
+    let font_bytes = if font_changed {
+        live_service::load_font(&settings.display_font).map_err(text)?
+    } else {
+        None
+    };
     let paths = state.paths.clone();
     config::save_json(&paths.settings, &settings).map_err(text)?;
     *state
@@ -125,6 +136,9 @@ pub fn save_settings(
         .led_colors
         .lock()
         .map_err(|_| "LED colour lock poisoned".to_string())? = led_colors;
+    state
+        .audio_bands
+        .store(settings.spectrum_bands, Ordering::Relaxed);
     if previous.audio_tap_port != settings.audio_tap_port {
         state.restart_audio(&app).map_err(text)?;
     }
@@ -133,8 +147,10 @@ pub fn save_settings(
             .set_surface_mode(&app, settings.surface_mode)
             .map_err(text)?;
     } else {
+        if font_changed {
+            state.update_display_font(font_bytes);
+        }
         if previous.display_fps != settings.display_fps
-            || previous.display_font != settings.display_font
             || previous.keyboard_output_port != settings.keyboard_output_port
         {
             state.restart_live(&app).map_err(text)?;
@@ -297,6 +313,11 @@ pub fn get_ableton_status(state: State<'_, AppState>) -> Result<AbletonSnapshot,
 #[tauri::command]
 pub fn refresh_hardware() -> HardwareInfo {
     hardware::inspect()
+}
+
+#[tauri::command]
+pub fn reconnect_hardware(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    state.reconnect_hardware(&app).map_err(text)
 }
 
 #[tauri::command]

@@ -226,9 +226,9 @@ impl Canvas {
 
         let runs = merge_tiles(&dirty, columns, rows);
         let mut rects = Vec::with_capacity(runs.len());
-        if runs.len() > 4 {
-            // Many small, scattered updates are usually text glyphs. Sending one
-            // bounding box is cheaper than many tiny bulk transfers.
+        if runs.len() > 1 {
+            // Scattered updates are usually text glyphs. Sending one bounding
+            // box is cheaper than many small bulk transfers.
             let min_tx = runs.iter().map(|run| run.tx).min().unwrap_or(0);
             let min_ty = runs.iter().map(|run| run.ty).min().unwrap_or(0);
             let max_tx = runs
@@ -419,6 +419,24 @@ mod tests {
         assert!(rects[0].x + rects[0].w >= 24);
         assert!(rects[0].y + rects[0].h >= 24);
         assert!(canvas.updates().is_empty());
+    }
+
+    #[test]
+    fn scattered_updates_coalesce_to_one_rect() {
+        let mut canvas = Canvas::new(64, 64);
+        let _ = canvas.updates();
+        canvas.fill_rect(0, 0, 4, 4, 1);
+        canvas.fill_rect(40, 40, 4, 4, 1);
+        let rects = canvas.updates();
+        assert_eq!(
+            rects,
+            vec![Rect {
+                x: 0,
+                y: 0,
+                w: 48,
+                h: 48
+            }]
+        );
     }
 
     #[test]

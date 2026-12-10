@@ -1,11 +1,15 @@
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::net::UdpSocket;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 #[cfg(windows)]
 use mk3_audio::SystemMeter;
-use mk3_audio::{AudioSnapshot, AudioState, AudioTap, SystemSnapshot};
+use mk3_audio::{
+    AudioSnapshot, AudioState, AudioTap, SystemSnapshot, TAP_CONTROL_PORT, encode_tap_bands,
+    normalize_spectrum_bands,
+};
 use tauri::{AppHandle, Emitter};
 
 use crate::config::AppSettings;
@@ -16,7 +20,12 @@ pub struct AudioService {
 }
 
 impl AudioService {
-    pub fn start(app: AppHandle, settings: &AppSettings, status: Arc<Mutex<AudioState>>) -> Self {
+    pub fn start(
+        app: AppHandle,
+        settings: &AppSettings,
+        status: Arc<Mutex<AudioState>>,
+        bands: Arc<AtomicUsize>,
+    ) -> Self {
         let stop = Arc::new(AtomicBool::new(false));
         let thread_stop = stop.clone();
         let port = settings.audio_tap_port;
@@ -30,6 +39,7 @@ impl AudioService {
                 let mut tap_snapshot = AudioSnapshot::disconnected(
                     port,
                     Some("Starting audio tap listener".to_string()),
+                    bands.load(Ordering::Relaxed),
                 );
                 #[cfg(not(windows))]
                 let mut system_snapshot = SystemSnapshot::disconnected(Some(
@@ -42,19 +52,49 @@ impl AudioService {
                 #[cfg(windows)]
                 let mut last_system_attempt = Instant::now() - Duration::from_secs(10);
                 let mut last_emit = Instant::now() - Duration::from_secs(1);
+                let mut rate_window = Instant::now();
+                let mut rate_packets = 0u64;
+                let mut messages_per_second = 0.0f32;
+                let mut poll_micros = 0.0f32;
+                let control = UdpSocket::bind(("127.0.0.1", 0)).ok();
+                let mut last_bands_sent = None;
+                let mut last_bands_send = Instant::now() - Duration::from_secs(10);
 
                 while !thread_stop.load(Ordering::Relaxed) {
+                    let desired_bands = normalize_spectrum_bands(bands.load(Ordering::Relaxed));
+
+                    // Tell the tap which bank size to run. Re-send periodically so
+                    // a device loaded after the app starts still picks it up.
+                    if let Some(socket) = control.as_ref() {
+                        if last_bands_sent != Some(desired_bands)
+                            || last_bands_send.elapsed() >= Duration::from_secs(2)
+                        {
+                            let _ = socket.send_to(
+                                &encode_tap_bands(desired_bands),
+                                ("127.0.0.1", TAP_CONTROL_PORT),
+                            );
+                            last_bands_sent = Some(desired_bands);
+                            last_bands_send = Instant::now();
+                        }
+                    }
+
                     if tap.is_none() && last_tap_attempt.elapsed() >= Duration::from_secs(2) {
                         last_tap_attempt = Instant::now();
-                        match AudioTap::bind(port) {
+                        match AudioTap::bind(port, desired_bands) {
                             Ok(new_tap) => {
                                 tap = Some(new_tap);
-                                tap_snapshot = AudioSnapshot::listening(port);
+                                tap_snapshot = AudioSnapshot::listening(port, desired_bands);
+                                rate_window = Instant::now();
+                                rate_packets = 0;
+                                messages_per_second = 0.0;
                                 last_emit = Instant::now();
                             }
                             Err(error) => {
-                                tap_snapshot =
-                                    AudioSnapshot::disconnected(port, Some(format!("{error:#}")));
+                                tap_snapshot = AudioSnapshot::disconnected(
+                                    port,
+                                    Some(format!("{error:#}")),
+                                    desired_bands,
+                                );
                             }
                         }
                     }
@@ -77,9 +117,25 @@ impl AudioService {
                     }
 
                     if let Some(active) = tap.as_mut() {
+                        if active.bands() != desired_bands {
+                            active.set_bands(desired_bands);
+                        }
+                        let poll_started = Instant::now();
                         let update = active.poll();
+                        let poll_elapsed = poll_started.elapsed().as_secs_f32() * 1.0e6;
+                        poll_micros = poll_micros * 0.9 + poll_elapsed * 0.1;
                         let failed = update.error.is_some();
-                        tap_snapshot = update.snapshot(port, !failed);
+                        let mut snapshot = update.snapshot(port, !failed);
+                        let elapsed = rate_window.elapsed();
+                        if elapsed >= Duration::from_secs(1) {
+                            let packets = update.packets.saturating_sub(rate_packets);
+                            messages_per_second = packets as f32 / elapsed.as_secs_f32();
+                            rate_packets = update.packets;
+                            rate_window = Instant::now();
+                        }
+                        snapshot.messages_per_second = messages_per_second;
+                        snapshot.poll_micros = poll_micros;
+                        tap_snapshot = snapshot;
                         if failed {
                             tap = None;
                             last_tap_attempt = Instant::now();

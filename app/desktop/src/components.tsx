@@ -366,6 +366,121 @@ export function Stat({
   );
 }
 
+export type StatusTone = "neutral" | "good" | "warn" | "bad";
+
+export type StatusIcon =
+  | "link"
+  | "unlink"
+  | "alert"
+  | "minus"
+  | "play"
+  | "record";
+
+function toneIcon(tone: StatusTone): StatusIcon {
+  switch (tone) {
+    case "good":
+      return "link";
+    case "warn":
+      return "alert";
+    case "bad":
+      return "unlink";
+    default:
+      return "minus";
+  }
+}
+
+/// State is carried by the icon; the label stays in the text role colour.
+export function StatusMark({
+  tone,
+  icon,
+}: {
+  tone: StatusTone;
+  icon?: StatusIcon;
+}) {
+  const shape = icon ?? toneIcon(tone);
+  return (
+    <span className={`status-mark status-${tone}`} aria-hidden="true">
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        {shape === "link" && (
+          <>
+            <path d="M9 17H7A5 5 0 0 1 7 7h2" />
+            <path d="M15 7h2a5 5 0 1 1 0 10h-2" />
+            <path d="M8 12h8" />
+          </>
+        )}
+        {shape === "unlink" && (
+          <>
+            <path d="m18.84 12.25 1.72-1.71a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+            <path d="m5.17 11.75-1.71 1.71a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+            <path d="M8 2v3M2 8h3M16 19v3M19 16h3" />
+          </>
+        )}
+        {shape === "alert" && (
+          <>
+            <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" />
+            <path d="M12 9v4" />
+            <path d="M12 17h.01" />
+          </>
+        )}
+        {shape === "minus" && <path d="M5 12h14" />}
+        {shape === "play" && (
+          <path d="M7 4.5 19.5 12 7 19.5Z" fill="currentColor" stroke="none" />
+        )}
+        {shape === "record" && (
+          <circle cx="12" cy="12" r="5.5" fill="currentColor" stroke="none" />
+        )}
+      </svg>
+    </span>
+  );
+}
+
+export function StateText({
+  tone,
+  icon,
+  children,
+}: {
+  tone: StatusTone;
+  icon?: StatusIcon;
+  children: ReactNode;
+}) {
+  return (
+    <span className="state-text">
+      <StatusMark tone={tone} icon={icon} />
+      {children}
+    </span>
+  );
+}
+
+export function StatusItem({
+  label,
+  value,
+  detail,
+  tone,
+}: {
+  label: string;
+  value: string;
+  detail: string;
+  tone: StatusTone;
+}) {
+  return (
+    <div className="status-item">
+      <StatusMark tone={tone} />
+      <div className="status-copy">
+        <span className="status-label">{label}</span>
+        <span className="status-value">{value}</span>
+        <span className="status-detail">{detail}</span>
+      </div>
+    </div>
+  );
+}
+
 export function Empty({ children }: { children: ReactNode }) {
   return <div className="empty">{children}</div>;
 }

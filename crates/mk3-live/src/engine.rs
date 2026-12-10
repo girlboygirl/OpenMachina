@@ -8,7 +8,7 @@
 //!   `wheel_step`; the left/right arrows move by `arrow_step`.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -93,7 +93,7 @@ impl Default for LedColors {
 pub struct RunOptions {
     pub fps: u32,
     pub no_display: bool,
-    pub font_bytes: Option<Vec<u8>>,
+    pub font: Option<Arc<DisplayFont>>,
     pub stop: Arc<std::sync::atomic::AtomicBool>,
     pub max_duration: Option<Duration>,
     pub audio_state: Option<Arc<Mutex<AudioState>>>,
@@ -103,12 +103,42 @@ pub struct RunOptions {
     pub keyboard_prefs: Option<KeyboardPrefsSink>,
 }
 
+/// Display font that can be swapped while the live surface runs.
+pub struct DisplayFont {
+    bytes: Mutex<Option<Vec<u8>>>,
+    generation: AtomicU64,
+}
+
+impl DisplayFont {
+    pub fn new(bytes: Option<Vec<u8>>) -> Arc<Self> {
+        Arc::new(Self {
+            bytes: Mutex::new(bytes),
+            generation: AtomicU64::new(0),
+        })
+    }
+
+    pub fn generation(&self) -> u64 {
+        self.generation.load(Ordering::Relaxed)
+    }
+
+    pub fn bytes(&self) -> Option<Vec<u8>> {
+        self.bytes.lock().ok().and_then(|bytes| bytes.clone())
+    }
+
+    pub fn set(&self, bytes: Option<Vec<u8>>) {
+        if let Ok(mut slot) = self.bytes.lock() {
+            *slot = bytes;
+            self.generation.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+}
+
 impl Default for RunOptions {
     fn default() -> Self {
         Self {
             fps: 30,
             no_display: false,
-            font_bytes: None,
+            font: None,
             stop: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             max_duration: None,
             audio_state: None,
@@ -286,6 +316,17 @@ fn reconcile_device_toggle(
     }
 }
 
+fn build_canvases(font: Option<&DisplayFont>) -> Result<(Canvas, Canvas)> {
+    let Some(bytes) = font.and_then(DisplayFont::bytes) else {
+        return Ok((Canvas::mk3(), Canvas::mk3()));
+    };
+    let left =
+        Canvas::mk3_with_font(&bytes).map_err(|_| anyhow::anyhow!("invalid display font"))?;
+    let right =
+        Canvas::mk3_with_font(&bytes).map_err(|_| anyhow::anyhow!("invalid display font"))?;
+    Ok((left, right))
+}
+
 pub fn run(bridge: Arc<dyn AbletonBridge>, live: LiveConfig, options: RunOptions) -> Result<()> {
     live.validate()?;
     let _lock = Mk3Lock::acquire()?;
@@ -308,16 +349,12 @@ pub fn run(bridge: Arc<dyn AbletonBridge>, live: LiveConfig, options: RunOptions
         }
     };
     let mut last_display_attempt = Instant::now();
-    let mut left = match options.font_bytes.as_deref() {
-        Some(font_bytes) => Canvas::mk3_with_font(font_bytes)
-            .map_err(|_| anyhow::anyhow!("invalid display font"))?,
-        None => Canvas::mk3(),
-    };
-    let mut right = match options.font_bytes.as_deref() {
-        Some(font_bytes) => Canvas::mk3_with_font(font_bytes)
-            .map_err(|_| anyhow::anyhow!("invalid display font"))?,
-        None => Canvas::mk3(),
-    };
+    let mut font_generation = options
+        .font
+        .as_ref()
+        .map(|font| font.generation())
+        .unwrap_or(0);
+    let (mut left, mut right) = build_canvases(options.font.as_deref())?;
 
     let mut state = AbletonState::default();
     let mut have_state = false;
@@ -459,6 +496,9 @@ pub fn run(bridge: Arc<dyn AbletonBridge>, live: LiveConfig, options: RunOptions
                 }
             }
         }
+        if reader.finished() {
+            fatal_error = Some(anyhow::anyhow!("MK3 input reader stopped"));
+        }
         if fatal_error.is_some() {
             break;
         }
@@ -479,6 +519,17 @@ pub fn run(bridge: Arc<dyn AbletonBridge>, live: LiveConfig, options: RunOptions
         let render_period = Duration::from_secs_f32(1.0 / render_fps as f32);
         if last_render.elapsed() >= render_period {
             last_render = Instant::now();
+            if let Some(font) = options.font.as_ref() {
+                let generation = font.generation();
+                if generation != font_generation {
+                    let (mut next_left, mut next_right) = build_canvases(Some(font.as_ref()))?;
+                    next_left.invalidate();
+                    next_right.invalidate();
+                    left = next_left;
+                    right = next_right;
+                    font_generation = generation;
+                }
+            }
             if display.is_none()
                 && !options.no_display
                 && last_display_attempt.elapsed() >= DISPLAY_RETRY
@@ -1967,8 +2018,9 @@ fn draw_spectrum_screen(canvas: &mut Canvas, audio: Option<&AudioState>, channel
         canvas.draw_text("SPECTRUM FEED PENDING", 58, 132, 2, YELLOW);
         return;
     }
-    let bar_width = (432 / count as i32 - 2).max(4);
-    let labels = [(0, "60"), (3, "250"), (6, "1k"), (9, "4k"), (11, "10k")];
+    let slot = 432.0 / count as f32;
+    let gap = if slot >= 3.0 { 2.0 } else { 0.0 };
+    let bar_width = (slot - gap).max(1.0) as i32;
     for index in 0..count {
         let value = match channel {
             Some(true) => audio.tap.spectrum_l[index],
@@ -1982,17 +2034,21 @@ fn draw_spectrum_screen(canvas: &mut Canvas, audio: Option<&AudioState>, channel
         };
         let normalized = ((level_db + 60.0) / 60.0).clamp(0.0, 1.0);
         let height = (124.0 * normalized) as i32;
-        let x = 24 + index as i32 * (bar_width + 2);
+        let x = 24 + (index as f32 * slot) as i32;
         canvas.fill_rect(x, 184 - height, bar_width, height, CYAN);
         canvas.fill_rect(x, 184 - height, bar_width, 1, WHITE);
     }
-    for (index, label) in labels {
-        if index >= count {
-            continue;
-        }
-        let x = 24 + index as i32 * (bar_width + 2);
+    for tick in 0..5 {
+        let index = (tick as f32 * (count - 1) as f32 / 4.0).round() as usize;
+        let frequency = 60.0 * (10000.0f32 / 60.0).powf(index as f32 / (count - 1) as f32);
+        let label = if frequency >= 1000.0 {
+            format!("{:.0}k", frequency / 1000.0)
+        } else {
+            format!("{frequency:.0}")
+        };
+        let x = 24 + (index as f32 * slot) as i32;
         canvas.fill_rect(x, 184, 1, 5, DIM);
-        canvas.draw_text(label, x, 187, 1, DIM);
+        canvas.draw_text(&label, x.min(480 - 20), 187, 1, DIM);
     }
 }
 
@@ -2091,15 +2147,15 @@ mod tests {
     }
 
     fn test_audio() -> AudioState {
-        let mut tap = mk3_audio::AudioSnapshot::listening(57130);
+        let mut tap = mk3_audio::AudioSnapshot::listening(57130, 12);
         tap.stale = false;
         tap.momentary_lufs = -14.0;
         tap.short_term_lufs = -15.0;
         tap.integrated_lufs = -16.0;
         tap.range_lu = 6.0;
         tap.true_peak_dbtp = -1.0;
-        tap.spectrum_l = [0.4; 12];
-        tap.spectrum_r = [0.3; 12];
+        tap.spectrum_l = vec![0.4; 12];
+        tap.spectrum_r = vec![0.3; 12];
         AudioState {
             tap,
             system: SystemSnapshot::disconnected(None),
@@ -2701,6 +2757,17 @@ mod tests {
 
         let mut canvas = Canvas::mk3();
         draw_spectrum_screen(&mut canvas, Some(&audio), Some(false));
+        assert!(canvas.pixels().iter().any(|pixel| *pixel != BG));
+    }
+
+    #[test]
+    fn spectrum_draws_at_max_band_count() {
+        let mut audio = test_audio();
+        let count = mk3_audio::MAX_SPECTRUM_BANDS;
+        audio.tap.spectrum_l = vec![0.4; count];
+        audio.tap.spectrum_r = vec![0.3; count];
+        let mut canvas = Canvas::mk3();
+        draw_spectrum_screen(&mut canvas, Some(&audio), Some(true));
         assert!(canvas.pixels().iter().any(|pixel| *pixel != BG));
     }
 }
