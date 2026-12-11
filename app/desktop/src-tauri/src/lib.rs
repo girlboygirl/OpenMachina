@@ -59,6 +59,7 @@ pub fn run() {
             commands::list_midi_ports,
             commands::run_led_test,
             commands::run_display_test,
+            commands::display_preview,
         ])
         .build(tauri::generate_context!())
         .expect("failed to build OpenMachina");

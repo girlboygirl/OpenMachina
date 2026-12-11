@@ -1,7 +1,15 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { AppSettings } from "../types";
+import type { DisplayPreviewView } from "../api";
+import { getDisplayPreview } from "../api";
 import { Button, Card, Field, StateText } from "../components";
 import { LED_PALETTE } from "../ledPalette";
+import {
+  DISPLAY_FRAME_BYTES,
+  DISPLAY_HEIGHT,
+  DISPLAY_PAIR_BYTES,
+  DISPLAY_WIDTH,
+} from "../displayGeometry";
 
 type LedTarget =
   | "group_active_color"
@@ -25,6 +33,17 @@ const LED_COLUMNS = Array.from({ length: 18 }, (_, index) => ({
   entries: LED_PALETTE.slice(index * 4, index * 4 + 4).reverse(),
 }));
 
+const PREVIEW_WIDTH = DISPLAY_WIDTH;
+const PREVIEW_HEIGHT = DISPLAY_HEIGHT;
+
+const PREVIEW_VIEWS: Array<{ id: DisplayPreviewView; label: string }> = [
+  { id: "channel", label: "Channel" },
+  { id: "device", label: "Device" },
+  { id: "mixer-tracks", label: "Mixer tracks" },
+  { id: "mixer-levels", label: "Mixer levels" },
+  { id: "mixer-spectrum", label: "Mixer spectrum" },
+];
+
 export function Display({
   settings,
   onSave,
@@ -37,11 +56,66 @@ export function Display({
   const [draft, setDraft] = useState(settings);
   const [dirty, setDirty] = useState(false);
   const [ledTarget, setLedTarget] = useState<LedTarget>("group_active_color");
+  const [previewView, setPreviewView] = useState<DisplayPreviewView>("channel");
+  const [previewFrame, setPreviewFrame] = useState<Uint8ClampedArray | null>(null);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const leftPreview = useRef<HTMLCanvasElement>(null);
+  const rightPreview = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
     setDraft(settings);
     setDirty(false);
   }, [settings]);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function refresh() {
+      try {
+        const frame = await getDisplayPreview(previewView);
+        if (!cancelled) {
+          setPreviewFrame(frame);
+          setPreviewError(null);
+        }
+      } catch (cause) {
+        if (!cancelled) setPreviewError(String(cause));
+      }
+    }
+    void refresh();
+    const timer = window.setInterval(() => void refresh(), 1000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [previewView]);
+
+  useEffect(() => {
+    if (!previewFrame) return;
+    if (previewFrame.length !== DISPLAY_PAIR_BYTES) {
+      setPreviewError(
+        `Display frame is ${previewFrame.length} bytes, expected ${DISPLAY_PAIR_BYTES}`,
+      );
+      return;
+    }
+    [leftPreview.current, rightPreview.current].forEach((canvas, index) => {
+      if (!canvas) return;
+      if (canvas.width !== PREVIEW_WIDTH || canvas.height !== PREVIEW_HEIGHT) {
+        canvas.width = PREVIEW_WIDTH;
+        canvas.height = PREVIEW_HEIGHT;
+      }
+      const context = canvas.getContext("2d");
+      if (!context) return;
+      const start = index * DISPLAY_FRAME_BYTES;
+      context.putImageData(
+        new ImageData(
+          new Uint8ClampedArray(previewFrame.subarray(start, start + DISPLAY_FRAME_BYTES)),
+          PREVIEW_WIDTH,
+          PREVIEW_HEIGHT,
+        ),
+        0,
+        0,
+      );
+    });
+  }, [previewFrame]);
 
   const selectedLedIndex = LED_PALETTE.findIndex(
     (entry) => entry.hex === draft[ledTarget].trim().toLowerCase(),
@@ -130,6 +204,54 @@ export function Display({
             </div>
           </div>
         </div>
+      </Card>
+
+      <Card
+        title="Screen preview"
+        subtitle="Both MK3 displays drawn by the live-surface renderer"
+      >
+        <div className="preview-tabs">
+          {PREVIEW_VIEWS.map((item) => (
+            <Button
+              key={item.id}
+              size="sm"
+              variant={previewView === item.id ? "primary" : "ghost"}
+              onClick={() => setPreviewView(item.id)}
+            >
+              {item.label}
+            </Button>
+          ))}
+        </div>
+        <div className="screen-preview">
+          <figure>
+            <canvas
+              ref={leftPreview}
+              width={PREVIEW_WIDTH}
+              height={PREVIEW_HEIGHT}
+              aria-label="Left MK3 display preview"
+            />
+            <figcaption>Left display</figcaption>
+          </figure>
+          <figure>
+            <canvas
+              ref={rightPreview}
+              width={PREVIEW_WIDTH}
+              height={PREVIEW_HEIGHT}
+              aria-label="Right MK3 display preview"
+            />
+            <figcaption>Right display</figcaption>
+          </figure>
+        </div>
+        {previewError ? (
+          <p className="field-hint">{previewError}</p>
+        ) : previewFrame ? (
+          <p className="field-hint">
+            Refreshes every second. Sample content is shown when Ableton is not
+            connected.
+          </p>
+        ) : (
+          <p className="field-hint">Waiting for the first display frame…</p>
+        )}
       </Card>
 
       <Card title="LED palette" subtitle="18 MK3 hues x four brightness levels">

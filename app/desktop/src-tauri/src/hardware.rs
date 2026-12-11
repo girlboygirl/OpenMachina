@@ -1,6 +1,5 @@
 use anyhow::{Context, Result};
-use mk3_hardware::hid::{Api, mk3_devices, summarize};
-use mk3_hardware::{Mk3Display, Mk3Hid, Mk3Lock};
+use mk3_hardware::{Mk3Display, Mk3Hid, Mk3Lock, mk3_summaries};
 use mk3_palette as palette;
 use mk3_protocol::display::{DisplayFormat, DisplayId, solid_frame};
 use mk3_protocol::{
@@ -28,37 +27,45 @@ pub struct HardwareInfo {
     pub error: Option<String>,
 }
 
+use std::sync::mpsc;
+use std::time::Duration;
+
+pub fn inspect_with_timeout(timeout: Duration) -> HardwareInfo {
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(inspect());
+    });
+    rx.recv_timeout(timeout).unwrap_or_else(|_| HardwareInfo {
+        hid: Vec::new(),
+        display_present: false,
+        error: Some("hardware inspection timed out; reconnect the MK3".to_string()),
+    })
+}
+
 pub fn inspect() -> HardwareInfo {
-    let api = match Api::new() {
-        Ok(api) => api,
-        Err(error) => {
-            return HardwareInfo {
-                hid: Vec::new(),
-                display_present: false,
-                error: Some(format!("hidapi: {error}")),
-            };
-        }
-    };
-    let hid = mk3_devices(&api)
-        .into_iter()
-        .map(|info| {
-            let summary = summarize(info);
-            HidInfo {
-                path: summary.path,
-                product: summary.product,
-                manufacturer: summary.manufacturer,
-                serial: summary.serial,
-                interface: summary.interface_number,
-                usage_page: summary.usage_page,
-                usage: summary.usage,
-            }
-        })
-        .collect();
     let display_present = display_present().unwrap_or(false);
-    HardwareInfo {
-        hid,
-        display_present,
-        error: None,
+    match mk3_summaries() {
+        Ok(summaries) => HardwareInfo {
+            hid: summaries
+                .into_iter()
+                .map(|summary| HidInfo {
+                    path: summary.path,
+                    product: summary.product,
+                    manufacturer: summary.manufacturer,
+                    serial: summary.serial,
+                    interface: summary.interface_number,
+                    usage_page: summary.usage_page,
+                    usage: summary.usage,
+                })
+                .collect(),
+            display_present,
+            error: None,
+        },
+        Err(error) => HardwareInfo {
+            hid: Vec::new(),
+            display_present,
+            error: Some(format!("hidapi: {error:#}")),
+        },
     }
 }
 

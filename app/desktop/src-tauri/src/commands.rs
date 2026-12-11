@@ -2,7 +2,9 @@ use anyhow::Result;
 use mk3_ableton::AbletonCommand;
 use mk3_audio::AudioState;
 use mk3_config::Profile;
-use mk3_live::{LiveConfig, LiveSnapshot};
+use mk3_live::{
+    DisplayFont, LiveConfig, LivePageKind, LiveSnapshot, PreviewFrame, PreviewMixerScreen,
+};
 use mk3_midi::keyboard::PressureSettings;
 use serde::Serialize;
 use std::sync::atomic::Ordering;
@@ -87,7 +89,7 @@ pub fn bootstrap(state: State<'_, AppState>) -> Result<Bootstrap, String> {
         settings,
         live,
         profile,
-        hardware: hardware::inspect(),
+        hardware: hardware::inspect_with_timeout(std::time::Duration::from_millis(750)),
         ableton,
         live_status,
         midi_status,
@@ -312,7 +314,7 @@ pub fn get_ableton_status(state: State<'_, AppState>) -> Result<AbletonSnapshot,
 
 #[tauri::command]
 pub fn refresh_hardware() -> HardwareInfo {
-    hardware::inspect()
+    hardware::inspect_with_timeout(std::time::Duration::from_millis(750))
 }
 
 #[tauri::command]
@@ -333,4 +335,177 @@ pub fn run_led_test(mode: String) -> Result<String, String> {
 #[tauri::command]
 pub fn run_display_test(pattern: String) -> Result<String, String> {
     hardware::run_display_test(&pattern).map_err(text)
+}
+
+/// Render both live-surface screens to packed RGBA8 without touching hardware.
+#[tauri::command]
+pub fn display_preview(
+    view: String,
+    state: State<'_, AppState>,
+) -> Result<tauri::ipc::Response, String> {
+    let (page, mixer_screen) = match view.as_str() {
+        "channel" => (LivePageKind::Channel, PreviewMixerScreen::Tracks),
+        "device" => (LivePageKind::Device, PreviewMixerScreen::Tracks),
+        "mixer-tracks" => (LivePageKind::Mixer, PreviewMixerScreen::Tracks),
+        "mixer-levels" => (LivePageKind::Mixer, PreviewMixerScreen::Levels),
+        "mixer-spectrum" => (LivePageKind::Mixer, PreviewMixerScreen::Spectrum),
+        other => return Err(format!("unknown display preview view: {other}")),
+    };
+    let live = state
+        .live
+        .lock()
+        .map_err(|_| "live lock poisoned".to_string())?
+        .clone();
+    let settings = state
+        .settings
+        .lock()
+        .map_err(|_| "settings lock poisoned".to_string())?
+        .clone();
+    let status = state
+        .live_status
+        .lock()
+        .map_err(|_| "live status lock poisoned".to_string())?
+        .clone();
+    let ableton = state
+        .ableton_status
+        .lock()
+        .map_err(|_| "Ableton lock poisoned".to_string())?;
+    let have_state = ableton.state.is_some();
+    let mut state_data = ableton.state.clone().unwrap_or_else(sample_state);
+    if have_state {
+        state_data.apply_meters(&ableton.meters);
+    }
+    drop(ableton);
+    let audio_status = state
+        .audio_status
+        .lock()
+        .map_err(|_| "audio status lock poisoned".to_string())?
+        .clone();
+    let tap_live = audio_status.tap.listening && !audio_status.tap.stale;
+    let audio = if have_state || tap_live {
+        audio_status
+    } else {
+        sample_audio()
+    };
+    let font = live_service::load_font(&settings.display_font)
+        .ok()
+        .flatten()
+        .map(|bytes| DisplayFont::new(Some(bytes)));
+    let (left, right) = mk3_live::render_preview(PreviewFrame {
+        state: &state_data,
+        live: &live,
+        audio: Some(&audio),
+        page,
+        mixer_screen,
+        device: status.device_index,
+        bank_start: status.bank_start,
+        focus: status.focus,
+        have_state: true,
+        font: font.as_deref(),
+    })
+    .map_err(text)?;
+    let mut rgba = left.rgba();
+    rgba.extend_from_slice(&right.rgba());
+    Ok(tauri::ipc::Response::new(rgba))
+}
+
+fn sample_state() -> mk3_ableton::AbletonState {
+    use mk3_ableton::{AbletonState, ClipState, DeviceState, ParameterState, TrackState};
+
+    let names = [
+        "Drums", "Bass", "Keys", "Pad", "Vox", "Guitar", "FX", "Master",
+    ];
+    let tracks = names
+        .iter()
+        .enumerate()
+        .map(|(index, name)| {
+            let volume = 0.76 - index as f64 * 0.04;
+            let meter = 0.62 - index as f64 * 0.05;
+            TrackState {
+                name: (*name).to_string(),
+                volume,
+                pan: (index as f64 - 3.0) * 0.08,
+                sends: vec![0.24, 0.12, 0.06],
+                clips: (0..8)
+                    .map(|slot| ClipState {
+                        has_clip: (index + slot) % 3 != 0,
+                        is_playing: index == 0 && slot == 2,
+                        is_recording: index == 4 && slot == 1,
+                        is_triggered: false,
+                    })
+                    .collect(),
+                output_meter_left: meter,
+                output_meter_right: (meter - 0.04).max(0.0),
+                output_meter_level: meter,
+                ..TrackState::default()
+            }
+        })
+        .collect();
+    let parameters = [
+        ("Coarse", 0.50),
+        ("Fine", 0.44),
+        ("Glide", 0.18),
+        ("Filter", 0.68),
+        ("Reso", 0.32),
+        ("Env", 0.56),
+        ("Spread", 0.40),
+        ("Level", 0.72),
+    ];
+    AbletonState {
+        tempo: 124.0,
+        playing: true,
+        selected_track: 0,
+        scale_mode: true,
+        scale_name: "Major".to_string(),
+        root_note: 0,
+        scale_intervals: vec![0, 2, 4, 5, 7, 9, 11],
+        tracks,
+        devices: vec![DeviceState {
+            name: "Operator".to_string(),
+            class_name: "Operator".to_string(),
+            parameters: parameters
+                .iter()
+                .map(|(name, value)| ParameterState {
+                    name: (*name).to_string(),
+                    value: *value,
+                    min: 0.0,
+                    max: 1.0,
+                })
+                .collect(),
+            ..DeviceState::default()
+        }],
+        ..AbletonState::default()
+    }
+}
+
+fn sample_audio() -> mk3_audio::AudioState {
+    let bands = 64;
+    let mut tap = mk3_audio::AudioSnapshot::listening(57130, bands);
+    tap.stale = false;
+    tap.peak_l = 0.82;
+    tap.peak_r = 0.76;
+    tap.rms_l = 0.31;
+    tap.rms_r = 0.28;
+    tap.momentary_lufs = -12.4;
+    tap.short_term_lufs = -11.9;
+    tap.integrated_lufs = -14.3;
+    tap.range_lu = 6.8;
+    tap.sample_peak_dbfs = -0.9;
+    tap.true_peak_dbtp = -0.6;
+    tap.spectrum_l = sample_spectrum(bands, 0.0);
+    tap.spectrum_r = sample_spectrum(bands, 4.0);
+    mk3_audio::AudioState {
+        tap,
+        system: mk3_audio::SystemSnapshot::listening("Speakers".to_string()),
+    }
+}
+
+fn sample_spectrum(bands: usize, tilt: f32) -> Vec<f32> {
+    (0..bands)
+        .map(|index| {
+            let position = index as f32 / (bands - 1).max(1) as f32;
+            let level_db = -18.0 - 34.0 * position + 6.0 * (position * 24.0).sin() - tilt;
+            10f32.powf(level_db / 20.0)
+        })
+        .collect()
 }

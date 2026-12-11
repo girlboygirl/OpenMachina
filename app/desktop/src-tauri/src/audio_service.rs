@@ -65,17 +65,16 @@ impl AudioService {
 
                     // Tell the tap which bank size to run. Re-send periodically so
                     // a device loaded after the app starts still picks it up.
-                    if let Some(socket) = control.as_ref() {
-                        if last_bands_sent != Some(desired_bands)
-                            || last_bands_send.elapsed() >= Duration::from_secs(2)
-                        {
-                            let _ = socket.send_to(
-                                &encode_tap_bands(desired_bands),
-                                ("127.0.0.1", TAP_CONTROL_PORT),
-                            );
-                            last_bands_sent = Some(desired_bands);
-                            last_bands_send = Instant::now();
-                        }
+                    if let Some(socket) = control.as_ref()
+                        && (last_bands_sent != Some(desired_bands)
+                            || last_bands_send.elapsed() >= Duration::from_secs(2))
+                    {
+                        let _ = socket.send_to(
+                            &encode_tap_bands(desired_bands),
+                            ("127.0.0.1", TAP_CONTROL_PORT),
+                        );
+                        last_bands_sent = Some(desired_bands);
+                        last_bands_send = Instant::now();
                     }
 
                     if tap.is_none() && last_tap_attempt.elapsed() >= Duration::from_secs(2) {

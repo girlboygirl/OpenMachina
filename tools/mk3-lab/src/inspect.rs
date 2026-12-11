@@ -2,7 +2,7 @@
 
 use anyhow::{Context, Result};
 use clap::Args as ClapArgs;
-use mk3_hardware::hid::{Api, DeviceInfo, mk3_devices, summarize};
+use mk3_hardware::hid::{HidSummary, mk3_summaries, read_report_descriptor};
 use mk3_protocol::{
     ControllerConfig, HID_USAGE_PAGE_VENDOR, HID_USAGE_VENDOR, IFACE_DISPLAY, IFACE_HID, PID_MK3,
     VID_NI,
@@ -25,14 +25,18 @@ pub struct Args {
 
 pub fn run(args: Args) -> Result<()> {
     let config = ControllerConfig::load_embedded().context("failed to load embedded MK3 config")?;
-    let api = Api::new().context("failed to initialise hidapi")?;
-    let devices = mk3_devices(&api);
+    let devices = match mk3_summaries() {
+        Ok(devices) => devices,
+        Err(error) => {
+            eprintln!("warning: {error:#}");
+            Vec::new()
+        }
+    };
 
     if args.json {
         let values: Vec<_> = devices
             .iter()
-            .map(|info| {
-                let summary = summarize(info);
+            .map(|summary| {
                 serde_json::json!({
                     "path": summary.path,
                     "manufacturer": summary.manufacturer,
@@ -67,15 +71,9 @@ pub fn run(args: Args) -> Result<()> {
         println!("HID report descriptor");
         println!("---------------------");
         if let Some(info) = devices.first() {
-            let device = api
-                .open_path(info.path())
-                .context("failed to open HID collection for descriptor dump")?;
-            let mut descriptor = [0u8; hidapi::MAX_REPORT_DESCRIPTOR_SIZE];
-            let length = device
-                .get_report_descriptor(&mut descriptor)
-                .context("failed to read HID report descriptor")?;
-            println!("{length} bytes");
-            for (index, chunk) in descriptor[..length].chunks(16).enumerate() {
+            let descriptor = read_report_descriptor(&info.path)?;
+            println!("{} bytes", descriptor.len());
+            for (index, chunk) in descriptor.chunks(16).enumerate() {
                 let bytes = chunk
                     .iter()
                     .map(|byte| format!("{byte:02x}"))
@@ -100,7 +98,7 @@ pub fn run(args: Args) -> Result<()> {
     Ok(())
 }
 
-fn print_text(config: &ControllerConfig, devices: &[&DeviceInfo]) {
+fn print_text(config: &ControllerConfig, devices: &[HidSummary]) {
     println!("Maschine MK3 hardware lab");
     println!("========================");
     println!(
@@ -127,8 +125,7 @@ fn print_text(config: &ControllerConfig, devices: &[&DeviceInfo]) {
         return;
     }
 
-    for (index, info) in devices.iter().enumerate() {
-        let summary = summarize(info);
+    for (index, summary) in devices.iter().enumerate() {
         println!();
         println!("  [{index}] {}", summary.path);
         if let Some(product) = &summary.product {

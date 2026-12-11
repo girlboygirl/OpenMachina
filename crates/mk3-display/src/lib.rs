@@ -70,6 +70,16 @@ impl Canvas {
         &self.pixels
     }
 
+    /// Pack the framebuffer as RGBA8 for on-screen previews.
+    pub fn rgba(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(self.width * self.height * 4);
+        for &color in &self.pixels {
+            let (red, green, blue) = decode_rgb565(color);
+            out.extend_from_slice(&[red, green, blue, 255]);
+        }
+        out
+    }
+
     /// Force the next update to resend the complete frame.
     pub fn invalidate(&mut self) {
         self.sent_valid = false;
@@ -474,6 +484,13 @@ mod tests {
         assert_eq!(rects.len(), 1);
         assert_eq!(rects[0].w, 64);
         assert_eq!(rects[0].h, 32);
+    }
+
+    #[test]
+    fn rgba_expands_rgb565() {
+        let mut canvas = Canvas::new(2, 1);
+        canvas.fill_rect(0, 0, 1, 1, mk3_protocol::rgb565(255, 0, 0));
+        assert_eq!(canvas.rgba(), vec![255, 0, 0, 255, 0, 0, 0, 255]);
     }
 
     #[test]

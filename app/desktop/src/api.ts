@@ -17,6 +17,7 @@ import type {
   SurfaceStatus,
   SystemSnapshot,
 } from "./types";
+import { demoPreviewFrame, type DisplayPreviewView } from "./demoDisplay";
 
 export const isTauri =
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -485,6 +486,18 @@ export async function runDisplayTest(pattern: "amber" | "white" | "off"): Promis
   return invoke<string>("run_display_test", { pattern });
 }
 
+export type { DisplayPreviewView } from "./demoDisplay";
+
+export async function getDisplayPreview(
+  view: DisplayPreviewView,
+): Promise<Uint8ClampedArray | null> {
+  if (!isTauri) {
+    return demoPreviewFrame(view, mockAbletonState, mockAudioState, mockLive);
+  }
+  const buffer = await invoke<ArrayBuffer>("display_preview", { view });
+  return new Uint8ClampedArray(buffer);
+}
+
 export async function subscribeAbleton(
   callback: (snapshot: AbletonSnapshot) => void,
 ): Promise<UnlistenFn> {
@@ -517,6 +530,31 @@ export async function subscribeMidi(
 export async function subscribeAudio(
   callback: (snapshot: AudioState) => void,
 ): Promise<UnlistenFn> {
-  if (!isTauri) return () => {};
+  if (!isTauri) {
+    // Demo mode: keep the tap reporting so the meters and spectrum stay live
+    // without Ableton, the Max device or an MK3.
+    let phase = 0;
+    const timer = window.setInterval(() => {
+      phase += 0.14;
+      const tap = mockAudioState.tap;
+      const sweep = 0.5 + 0.5 * Math.sin(phase);
+      tap.peak_l = 0.42 + 0.34 * sweep;
+      tap.peak_r = 0.36 + 0.3 * Math.cos(phase * 1.1);
+      tap.rms_l = 0.18 + 0.16 * sweep;
+      tap.rms_r = 0.16 + 0.14 * Math.cos(phase * 1.1);
+      tap.momentary_lufs = -15.5 + 3 * sweep;
+      tap.short_term_lufs = -16.1 + 2 * sweep;
+      tap.spectrum_l = tap.spectrum_l.map((_, index) =>
+        0.08 + 0.5 * Math.abs(Math.sin(phase + index * 0.7)),
+      );
+      tap.spectrum_r = tap.spectrum_r.map((_, index) =>
+        0.07 + 0.45 * Math.abs(Math.cos(phase * 1.1 + index * 0.6)),
+      );
+      tap.packets += 29;
+      tap.messages_per_second = 29 * tap.spectrum_bands;
+      callback(structuredClone(mockAudioState));
+    }, 100);
+    return () => window.clearInterval(timer);
+  }
   return listen<AudioState>("audio-levels", (event) => callback(event.payload));
 }

@@ -1146,6 +1146,40 @@ input[type="range"] {
   font-size: 12px;
 }
 
+.preview-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.screen-preview {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.screen-preview figure {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+}
+
+.screen-preview canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  background: #000;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  image-rendering: pixelated;
+}
+
+.screen-preview figcaption {
+  color: var(--dim);
+  font-size: 12px;
+}
+
 .spectrum-preview {
   display: grid;
   gap: 8px;
@@ -1677,6 +1711,9 @@ input[type="range"] {
   }
   .grid-2,
   .form-grid {
+    grid-template-columns: 1fr;
+  }
+  .screen-preview {
     grid-template-columns: 1fr;
   }
   .readiness-grid {

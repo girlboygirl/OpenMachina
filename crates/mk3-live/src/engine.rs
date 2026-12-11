@@ -2137,6 +2137,55 @@ fn truncate(value: &str, max: usize) -> String {
     }
 }
 
+/// Mixer sub-screen to draw for an off-device preview.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PreviewMixerScreen {
+    Tracks,
+    Levels,
+    Spectrum,
+}
+
+/// Inputs for drawing the live-surface screens without opening hardware.
+pub struct PreviewFrame<'a> {
+    pub state: &'a AbletonState,
+    pub live: &'a LiveConfig,
+    pub audio: Option<&'a AudioState>,
+    pub page: LivePageKind,
+    pub mixer_screen: PreviewMixerScreen,
+    pub device: usize,
+    pub bank_start: usize,
+    pub focus: usize,
+    pub have_state: bool,
+    pub font: Option<&'a DisplayFont>,
+}
+
+/// Draw both screens with the same code path as the live surface.
+pub fn render_preview(frame: PreviewFrame<'_>) -> Result<(Canvas, Canvas)> {
+    let (mut left, mut right) = build_canvases(frame.font)?;
+    let mut view = ViewState::new(frame.live);
+    view.page = frame.page;
+    view.mixer_screen = match frame.mixer_screen {
+        PreviewMixerScreen::Tracks => MixerScreen::Tracks,
+        PreviewMixerScreen::Levels => MixerScreen::Levels,
+        PreviewMixerScreen::Spectrum => MixerScreen::Spectrum,
+    };
+    view.device = frame.device;
+    view.bank_start = frame.bank_start;
+    view.focus = frame.focus;
+    let keyboard = KeyboardController::new(None, frame.live.keyboard.clone(), None);
+    draw_state(
+        &mut left,
+        &mut right,
+        frame.state,
+        &view,
+        frame.have_state,
+        frame.live,
+        frame.audio,
+        &keyboard,
+    );
+    Ok((left, right))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2167,6 +2216,43 @@ mod tests {
         assert_eq!(MixerScreen::Tracks.next(), MixerScreen::Levels);
         assert_eq!(MixerScreen::Levels.next(), MixerScreen::Spectrum);
         assert_eq!(MixerScreen::Spectrum.next(), MixerScreen::Tracks);
+    }
+
+    #[test]
+    fn preview_renders_both_screens() {
+        let live = LiveConfig::default();
+        let state = AbletonState {
+            selected_track: 0,
+            tracks: vec![mk3_ableton::TrackState {
+                name: "Preview".to_string(),
+                volume: 0.5,
+                ..mk3_ableton::TrackState::default()
+            }],
+            ..AbletonState::default()
+        };
+        let audio = test_audio();
+        let (left, right) = render_preview(PreviewFrame {
+            state: &state,
+            live: &live,
+            audio: Some(&audio),
+            page: LivePageKind::Channel,
+            mixer_screen: PreviewMixerScreen::Tracks,
+            device: 0,
+            bank_start: 0,
+            focus: 0,
+            have_state: true,
+            font: None,
+        })
+        .unwrap();
+        assert_eq!(
+            left.pixels().len(),
+            DISPLAY_WIDTH * mk3_protocol::DISPLAY_HEIGHT
+        );
+        assert_eq!(
+            right.pixels().len(),
+            DISPLAY_WIDTH * mk3_protocol::DISPLAY_HEIGHT
+        );
+        assert!(left.pixels().iter().any(|&pixel| pixel != BG));
     }
 
     struct TestBridge {

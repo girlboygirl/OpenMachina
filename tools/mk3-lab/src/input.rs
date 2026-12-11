@@ -55,7 +55,6 @@ pub fn run(args: Args) -> Result<()> {
         }
 
         let read = connection
-            .device
             .read_timeout(&mut buffer, 250)
             .context("HID read failed")?;
         if read == 0 {
