@@ -2281,6 +2281,7 @@ name = "mk3-display"
 version = "0.1.0"
 dependencies = [
  "ab_glyph",
+ "mk3-palette",
  "mk3-protocol",
 ]
 

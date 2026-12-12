@@ -14,7 +14,7 @@ fn main() {
     println!("load {:?}", started.elapsed());
     for scale in [1, 2, 3] {
         let draw_started = Instant::now();
-        canvas.draw_text(&text, 0, 0, scale, 0xffff);
+        canvas.draw_text(&text, 0, 0, scale, mk3_palette::TEXT);
         println!("draw scale={scale} {:?}", draw_started.elapsed());
         let update_started = Instant::now();
         let rects = canvas.updates();
@@ -31,7 +31,7 @@ fn main() {
             0,
             0,
             2,
-            0xffff,
+            mk3_palette::TEXT,
         );
         let _ = canvas.updates();
     }

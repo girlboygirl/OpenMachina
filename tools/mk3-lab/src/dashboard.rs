@@ -1,30 +1,30 @@
 //! OpenMachina dashboard drawing on top of the reusable `mk3-display` canvas.
 
 use mk3_display::Canvas;
-use mk3_palette as palette;
+use mk3_palette::{self as palette, Rgb};
 use mk3_protocol::DISPLAY_WIDTH;
 
 // Shared with the desktop shell; see DESIGN.md and design/palette.json.
-pub const BG: u16 = palette::BG.rgb565();
-pub const PANEL: u16 = palette::PANEL.rgb565();
-pub const BORDER: u16 = palette::LINE.rgb565();
-pub const TEXT: u16 = palette::TEXT.rgb565();
-pub const MUTED: u16 = palette::MUTED.rgb565();
-pub const DIM: u16 = palette::DIM.rgb565();
-pub const ACCENT: u16 = palette::ACCENT.rgb565();
-pub const ACCENT_ALT: u16 = palette::ACCENT_ALT.rgb565();
-pub const GOOD: u16 = palette::GOOD.rgb565();
-pub const WARN: u16 = palette::WARN.rgb565();
-pub const BAD: u16 = palette::BAD.rgb565();
+pub const BG: Rgb = palette::BG;
+pub const PANEL: Rgb = palette::PANEL;
+pub const BORDER: Rgb = palette::LINE;
+pub const TEXT: Rgb = palette::TEXT;
+pub const MUTED: Rgb = palette::MUTED;
+pub const DIM: Rgb = palette::DIM;
+pub const ACCENT: Rgb = palette::ACCENT;
+pub const ACCENT_ALT: Rgb = palette::ACCENT_ALT;
+pub const GOOD: Rgb = palette::GOOD;
+pub const WARN: Rgb = palette::WARN;
+pub const BAD: Rgb = palette::BAD;
 
 // Aliases kept for the drawing code, mapped onto the shared palette.
-pub const WHITE: u16 = TEXT;
-pub const GRAY: u16 = MUTED;
-pub const GREEN: u16 = GOOD;
-pub const YELLOW: u16 = WARN;
-pub const ORANGE: u16 = ACCENT;
-pub const RED: u16 = BAD;
-pub const CYAN: u16 = ACCENT_ALT;
+pub const WHITE: Rgb = TEXT;
+pub const GRAY: Rgb = MUTED;
+pub const GREEN: Rgb = GOOD;
+pub const YELLOW: Rgb = WARN;
+pub const ORANGE: Rgb = ACCENT;
+pub const RED: Rgb = BAD;
+pub const CYAN: Rgb = ACCENT_ALT;
 
 pub struct Levels {
     pub peak_l: f32,
@@ -242,7 +242,7 @@ fn draw_value(canvas: &mut Canvas, x: i32, y: i32, label: &str, left: f32, right
     );
 }
 
-fn peak_color(db: f32) -> u16 {
+fn peak_color(db: f32) -> Rgb {
     if db >= -0.5 {
         RED
     } else if db >= -6.0 {

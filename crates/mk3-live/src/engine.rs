@@ -19,7 +19,7 @@ use mk3_display::Canvas;
 use mk3_hardware::{DeviceEvent, Mk3Display, Mk3Hid, Mk3Lock};
 use mk3_midi::keyboard::note_label;
 use mk3_midi::{ControlTracker, InputEvent, MidiMessage};
-use mk3_palette as palette;
+use mk3_palette::{self as palette, Rgb};
 use mk3_protocol::{
     ColorRgb, ControllerConfig, DISPLAY_WIDTH, DisplayFormat, DisplayId, blank_button_leds,
     set_named_button_led,
@@ -30,16 +30,16 @@ use crate::config::{ChannelAction, LiveConfig, LivePageKind, MAX_SEND_INDEX};
 use crate::keyboard::{KeyboardController, KeyboardPrefsSink};
 use crate::status::{LiveSnapshot, LiveStatusSink};
 
-const BG: u16 = palette::BG.rgb565();
-const PANEL: u16 = palette::PANEL.rgb565();
-const BORDER: u16 = palette::LINE.rgb565();
-const WHITE: u16 = palette::TEXT.rgb565();
-const GRAY: u16 = palette::MUTED.rgb565();
-const DIM: u16 = palette::DIM.rgb565();
-const GREEN: u16 = palette::GOOD.rgb565();
-const CYAN: u16 = palette::ACCENT_ALT.rgb565();
-const YELLOW: u16 = palette::WARN.rgb565();
-const RED: u16 = palette::BAD.rgb565();
+const BG: Rgb = palette::BG;
+const PANEL: Rgb = palette::PANEL;
+const BORDER: Rgb = palette::LINE;
+const WHITE: Rgb = palette::TEXT;
+const GRAY: Rgb = palette::MUTED;
+const DIM: Rgb = palette::DIM;
+const GREEN: Rgb = palette::GOOD;
+const CYAN: Rgb = palette::ACCENT_ALT;
+const YELLOW: Rgb = palette::WARN;
+const RED: Rgb = palette::BAD;
 
 const VOLUME_STEP: f64 = 0.001;
 const PAN_STEP: f64 = 0.002;
@@ -1647,7 +1647,7 @@ struct EncoderCell {
     fraction: f32,
     active: bool,
     focused: bool,
-    color: u16,
+    color: Rgb,
 }
 
 impl EncoderCell {
@@ -2059,7 +2059,7 @@ fn draw_horizontal_bar(
     width: i32,
     height: i32,
     value: f32,
-    color: u16,
+    color: Rgb,
 ) {
     canvas.fill_rect(x, y, width, height, PANEL);
     canvas.fill_rect(

@@ -1,16 +1,20 @@
 //! Framebuffer and drawing helpers for the two 480x272 MK3 displays.
 //!
-//! `Canvas` keeps a "last sent" copy of the pixels. `updates()` compares the
-//! current framebuffer with that copy and returns merged dirty rectangles, so
-//! the caller only transfers the regions that actually changed. This keeps the
-//! bulk display path cheap enough for live meters.
+//! `Canvas` stores sRGB pixels and keeps the last RGB565 words sent to the
+//! device. `updates()` compares the encoded framebuffer with that copy and
+//! returns merged dirty rectangles, so the caller only transfers the regions
+//! that actually changed. `rect_pixels()` quantizes to RGB565 at the wire
+//! boundary, which keeps on-screen previews free of display quantization.
+//!
+//! This keeps the bulk display path cheap enough for live meters.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
 use ab_glyph::{Font, FontVec, PxScale, ScaleFont};
-use mk3_protocol::{DISPLAY_HEIGHT, DISPLAY_WIDTH, Rect, rgb565};
+use mk3_palette::Rgb;
+use mk3_protocol::{DISPLAY_HEIGHT, DISPLAY_WIDTH, Rect};
 
 const TILE: usize = 16;
 const FONT_BYTES: &[u8] = include_bytes!("../assets/IBMPlexMono-Regular.ttf");
@@ -27,7 +31,7 @@ struct CachedGlyph {
 pub struct Canvas {
     pub width: usize,
     pub height: usize,
-    pixels: Vec<u16>,
+    pixels: Vec<Rgb>,
     sent: Vec<u16>,
     sent_valid: bool,
     font: FontVec,
@@ -54,7 +58,7 @@ impl Canvas {
         Ok(Self {
             width,
             height,
-            pixels: vec![0; width * height],
+            pixels: vec![Rgb(0, 0, 0); width * height],
             sent: vec![0; width * height],
             sent_valid: false,
             font,
@@ -66,16 +70,15 @@ impl Canvas {
         Self::with_font(DISPLAY_WIDTH, DISPLAY_HEIGHT, font_bytes)
     }
 
-    pub fn pixels(&self) -> &[u16] {
+    pub fn pixels(&self) -> &[Rgb] {
         &self.pixels
     }
 
     /// Pack the framebuffer as RGBA8 for on-screen previews.
     pub fn rgba(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(self.width * self.height * 4);
-        for &color in &self.pixels {
-            let (red, green, blue) = decode_rgb565(color);
-            out.extend_from_slice(&[red, green, blue, 255]);
+        for pixel in &self.pixels {
+            out.extend_from_slice(&[pixel.0, pixel.1, pixel.2, 255]);
         }
         out
     }
@@ -85,11 +88,11 @@ impl Canvas {
         self.sent_valid = false;
     }
 
-    pub fn clear(&mut self, color: u16) {
+    pub fn clear(&mut self, color: Rgb) {
         self.pixels.fill(color);
     }
 
-    pub fn fill_rect(&mut self, x: i32, y: i32, width: i32, height: i32, color: u16) {
+    pub fn fill_rect(&mut self, x: i32, y: i32, width: i32, height: i32, color: Rgb) {
         let start_x = x.max(0).min(self.width as i32);
         let start_y = y.max(0).min(self.height as i32);
         let end_x = (x + width).max(0).min(self.width as i32);
@@ -105,7 +108,7 @@ impl Canvas {
     }
 
     /// Draw text with the embedded IBM Plex Mono. `scale` maps to 10/20/30 px.
-    pub fn draw_text(&mut self, text: &str, x: i32, y: i32, scale: i32, color: u16) {
+    pub fn draw_text(&mut self, text: &str, x: i32, y: i32, scale: i32, color: Rgb) {
         let size = 10.0 * scale.max(1) as f32;
         let ascent = self.font.as_scaled(PxScale::from(size)).ascent();
         let mut cursor = x as f32;
@@ -196,7 +199,7 @@ impl Canvas {
         Some(cached)
     }
 
-    fn blend_pixel(&mut self, x: i32, y: i32, color: u16, alpha: f32) {
+    fn blend_pixel(&mut self, x: i32, y: i32, color: Rgb, alpha: f32) {
         if x < 0 || y < 0 || x >= self.width as i32 || y >= self.height as i32 {
             return;
         }
@@ -206,14 +209,16 @@ impl Canvas {
             return;
         }
         let background = self.pixels[index];
-        let (br, bg, bb) = decode_rgb565(background);
-        let (fr, fg, fb) = decode_rgb565(color);
         let mix = |a: u8, b: u8| {
             (f32::from(a) * (1.0 - alpha) + f32::from(b) * alpha)
                 .round()
                 .clamp(0.0, 255.0) as u8
         };
-        self.pixels[index] = rgb565(mix(br, fr), mix(bg, fg), mix(bb, fb));
+        self.pixels[index] = Rgb(
+            mix(background.0, color.0),
+            mix(background.1, color.1),
+            mix(background.2, color.2),
+        );
     }
 
     /// Return the merged dirty rectangles and mark those pixels as sent.
@@ -280,7 +285,7 @@ impl Canvas {
     }
 
     /// Copy the pixels of a rectangle out of the framebuffer in row-major order,
-    /// ready for `mk3_protocol::display::encode_frame`.
+    /// encoded as RGB565 for `mk3_protocol::display::encode_frame`.
     pub fn rect_pixels(&self, rect: Rect) -> Vec<u16> {
         let x = rect.x as usize;
         let y = rect.y as usize;
@@ -289,7 +294,11 @@ impl Canvas {
         let mut out = Vec::with_capacity(width * height);
         for row in y..y + height {
             let start = row * self.width + x;
-            out.extend_from_slice(&self.pixels[start..start + width]);
+            out.extend(
+                self.pixels[start..start + width]
+                    .iter()
+                    .map(|pixel| pixel.rgb565()),
+            );
         }
         out
     }
@@ -302,7 +311,11 @@ impl Canvas {
         for row in start_y..end_y {
             let start = row * self.width + start_x;
             let end = row * self.width + end_x;
-            if self.pixels[start..end] != self.sent[start..end] {
+            if self.pixels[start..end]
+                .iter()
+                .zip(&self.sent[start..end])
+                .any(|(pixel, &sent)| pixel.rgb565() != sent)
+            {
                 return true;
             }
         }
@@ -317,7 +330,12 @@ impl Canvas {
         for row in y..y + height {
             let start = row * self.width + x;
             let end = start + width;
-            self.sent[start..end].copy_from_slice(&self.pixels[start..end]);
+            for (sent, pixel) in self.sent[start..end]
+                .iter_mut()
+                .zip(&self.pixels[start..end])
+            {
+                *sent = pixel.rgb565();
+            }
         }
     }
 }
@@ -333,17 +351,6 @@ struct TileRun {
 /// Validate a font without constructing a canvas.
 pub fn validate_font(font_bytes: &[u8]) -> Result<(), ab_glyph::InvalidFont> {
     FontVec::try_from_vec(font_bytes.to_vec()).map(|_| ())
-}
-
-fn decode_rgb565(color: u16) -> (u8, u8, u8) {
-    let red = ((color >> 11) & 0x1f) as u8;
-    let green = ((color >> 5) & 0x3f) as u8;
-    let blue = (color & 0x1f) as u8;
-    (
-        (red << 3) | (red >> 2),
-        (green << 2) | (green >> 4),
-        (blue << 3) | (blue >> 2),
-    )
 }
 
 fn merge_tiles(dirty: &[bool], columns: usize, rows: usize) -> Vec<TileRun> {
@@ -422,7 +429,7 @@ mod tests {
     fn only_changed_tiles_are_reported() {
         let mut canvas = Canvas::new(64, 64);
         let _ = canvas.updates();
-        canvas.fill_rect(20, 20, 4, 4, 0x1234);
+        canvas.fill_rect(20, 20, 4, 4, mk3_palette::TEXT);
         let rects = canvas.updates();
         assert_eq!(rects.len(), 1);
         assert!(rects[0].x <= 16 && rects[0].y <= 16);
@@ -435,8 +442,8 @@ mod tests {
     fn scattered_updates_coalesce_to_one_rect() {
         let mut canvas = Canvas::new(64, 64);
         let _ = canvas.updates();
-        canvas.fill_rect(0, 0, 4, 4, 1);
-        canvas.fill_rect(40, 40, 4, 4, 1);
+        canvas.fill_rect(0, 0, 4, 4, mk3_palette::TEXT);
+        canvas.fill_rect(40, 40, 4, 4, mk3_palette::TEXT);
         let rects = canvas.updates();
         assert_eq!(
             rects,
@@ -461,7 +468,7 @@ mod tests {
                 .collect::<Vec<_>>(),
             Vec::<(u16, u16, u16, u16)>::new()
         );
-        canvas.fill_rect(0, 0, 32, 32, 1);
+        canvas.fill_rect(0, 0, 32, 32, mk3_palette::TEXT);
         let rects = canvas.updates();
         assert_eq!(rects.len(), 1);
         assert_eq!(
@@ -487,10 +494,37 @@ mod tests {
     }
 
     #[test]
-    fn rgba_expands_rgb565() {
+    fn rgba_returns_source_srgb() {
         let mut canvas = Canvas::new(2, 1);
-        canvas.fill_rect(0, 0, 1, 1, mk3_protocol::rgb565(255, 0, 0));
-        assert_eq!(canvas.rgba(), vec![255, 0, 0, 255, 0, 0, 0, 255]);
+        canvas.fill_rect(0, 0, 1, 1, Rgb(255, 0, 0));
+        canvas.fill_rect(1, 0, 1, 1, mk3_palette::PANEL);
+        assert_eq!(canvas.rgba(), vec![255, 0, 0, 255, 21, 21, 23, 255]);
+    }
+
+    #[test]
+    fn rect_pixels_encodes_to_rgb565() {
+        let mut canvas = Canvas::new(2, 1);
+        canvas.fill_rect(0, 0, 2, 1, mk3_palette::PANEL);
+        let rect = Rect {
+            x: 0,
+            y: 0,
+            w: 2,
+            h: 1,
+        };
+        assert_eq!(
+            canvas.rect_pixels(rect),
+            vec![mk3_palette::PANEL.rgb565(); 2]
+        );
+    }
+
+    #[test]
+    fn updates_compare_wire_words() {
+        let mut canvas = Canvas::new(16, 16);
+        canvas.fill_rect(0, 0, 16, 16, mk3_palette::PANEL);
+        let _ = canvas.updates();
+        // RGB565(21,21,23) and RGB565(16,20,16) are the same wire word.
+        canvas.fill_rect(0, 0, 16, 16, Rgb(16, 20, 16));
+        assert!(canvas.updates().is_empty());
     }
 
     #[test]

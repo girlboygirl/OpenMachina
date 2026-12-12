@@ -8,7 +8,9 @@ license = "MIT OR Apache-2.0"
 
 [lib]
 name = "openmachina_desktop_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
+# Windows desktop only. staticlib/cdylib are for iOS/Android and trigger a
+# ~800 MB archive step per build on Windows (plus leaked linker temp files).
+crate-type = ["rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

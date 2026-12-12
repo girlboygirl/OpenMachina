@@ -1155,7 +1155,9 @@ input[type="range"] {
 
 .screen-preview {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  /* Native 480x272 tiles; keep the fixed track so they never scale. */
+  grid-template-columns: repeat(auto-fit, 480px);
+  justify-content: safe center;
   gap: 16px;
 }
 
@@ -1163,15 +1165,17 @@ input[type="range"] {
   display: grid;
   gap: 6px;
   margin: 0;
+  justify-items: start;
 }
 
 .screen-preview canvas {
   display: block;
-  width: 100%;
-  height: auto;
+  width: 480px;
+  height: 272px;
   background: #000;
-  border: 1px solid var(--line);
+  border: 0;
   border-radius: 8px;
+  box-shadow: 0 0 0 1px var(--line);
   image-rendering: pixelated;
 }
 
@@ -1711,9 +1715,6 @@ input[type="range"] {
   }
   .grid-2,
   .form-grid {
-    grid-template-columns: 1fr;
-  }
-  .screen-preview {
     grid-template-columns: 1fr;
   }
   .readiness-grid {

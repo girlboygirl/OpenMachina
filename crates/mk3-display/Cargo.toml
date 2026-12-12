@@ -8,4 +8,5 @@ description = "Framebuffer, drawing and dirty-rectangle tracking for the Maschin
 
 [dependencies]
 ab_glyph = { workspace = true }
+mk3-palette = { path = "../mk3-palette" }
 mk3-protocol = { path = "../mk3-protocol" }
